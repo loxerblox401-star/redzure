@@ -53,9 +53,33 @@ local function extractBody(res: any): string?
 	return nil
 end
 
--- GET HTTP. Devuelve el cuerpo (string) o (nil, error con el detalle de cada método).
--- Prueba las funciones del ejecutor y, de ultimo, las de Roblox.
-local function httpGet(url: string): (string?, string?)
+-- Un código 2xx (o desconocido) se considera correcto.
+local function isHttpOk(status: any): boolean
+	if status == nil then
+		return true
+	end
+	local code = tonumber(status)
+	if code == nil then
+		return false
+	end
+	return code >= 200 and code < 300
+end
+
+-- Detecta respuestas de error que algunos métodos devuelven como texto
+-- (por ejemplo "404: Not Found" de GitHub raw).
+local function looksLikeErrorBody(body: string): boolean
+	local head = string.sub(body, 1, 64)
+	if string.match(head, "^%s*[45]%d%d") then
+		return true
+	end
+	if string.match(head, "^%s*<") then
+		return true
+	end
+	return false
+end
+
+-- Un intento de GET: prueba las funciones del ejecutor y, de ultimo, las de Roblox.
+local function httpGetOnce(url: string): (string?, string?)
 	local errors = {}
 	local options = { Url = url, Method = "GET" }
 
@@ -82,8 +106,11 @@ local function httpGet(url: string): (string?, string?)
 	for i, fn in ipairs(requests) do
 		local ok, res = pcall(fn, options)
 		if ok then
+			local status = if type(res) == "table"
+				then (res.StatusCode or res.status or res.Status)
+				else nil
 			local body = extractBody(res)
-			if body then
+			if body and isHttpOk(status) and not looksLikeErrorBody(body) then
 				return body
 			end
 			local detail = if type(res) == "table"
@@ -99,7 +126,7 @@ local function httpGet(url: string): (string?, string?)
 	local okGet, resGet = pcall(function()
 		return game:HttpGet(url)
 	end)
-	if okGet and type(resGet) == "string" and resGet ~= "" then
+	if okGet and type(resGet) == "string" and resGet ~= "" and not looksLikeErrorBody(resGet) then
 		return resGet
 	end
 	table.insert(errors, "game:HttpGet: " .. tostring(resGet))
@@ -108,12 +135,34 @@ local function httpGet(url: string): (string?, string?)
 	local okHttp, resHttp = pcall(function()
 		return HttpService:GetAsync(url, true)
 	end)
-	if okHttp and type(resHttp) == "string" and resHttp ~= "" then
+	if okHttp and type(resHttp) == "string" and resHttp ~= "" and not looksLikeErrorBody(resHttp) then
 		return resHttp
 	end
 	table.insert(errors, "HttpService: " .. tostring(resHttp))
 
 	return nil, table.concat(errors, " | ")
+end
+
+-- GET HTTP con reintentos. Devuelve el cuerpo (string) o (nil, error).
+-- GitHub raw puede devolver 404 un momento despues de un push mientras se propaga.
+local ATTEMPTS = 4
+local RETRY_WAIT = 0.6
+
+local function httpGet(url: string): (string?, string?)
+	local lastErr = nil
+	for attempt = 1, ATTEMPTS do
+		local body, err = httpGetOnce(url)
+		if body then
+			return body
+		end
+		lastErr = err
+		if attempt < ATTEMPTS then
+			pcall(function()
+				task.wait(RETRY_WAIT * attempt)
+			end)
+		end
+	end
+	return nil, lastErr
 end
 
 -- Lectura local. Usa la función `readfile` del entorno si existe.
@@ -220,5 +269,9 @@ local killConnection = UserInputService.InputBegan:Connect(function(input, gameP
 	GLOBAL_ENV.Redzure = nil
 end)
 
-print("[Redzure] Listo. Cierra con " .. KILL_KEY.Name .. " o con el boton X.")
+if type(app) == "table" and app._started == false then
+	warn("[Redzure] Inicio incompleto: " .. tostring(app._lastError or "error desconocido"))
+else
+	print("[Redzure] Listo. Cierra con " .. KILL_KEY.Name .. " o con el boton X.")
+end
 return app
