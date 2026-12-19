@@ -25,17 +25,25 @@ local function joinUrl(baseUrl: string, path: string): string
 end
 
 -- GET HTTP. Devuelve el cuerpo (string) o (nil, error).
+-- Usa game:HttpGet (ejecutores) y si no existe, HttpService:GetAsync (Studio/servidor).
 local function httpGet(url: string): (string?, string?)
 	local ok, response = pcall(function()
+		return game:HttpGet(url)
+	end)
+	if ok and type(response) == "string" then
+		return response
+	end
+
+	local okHttp, responseHttp = pcall(function()
 		return HttpService:GetAsync(url, true)
 	end)
-	if not ok then
-		return nil, tostring(response)
+	if not okHttp then
+		return nil, tostring(responseHttp)
 	end
-	if type(response) ~= "string" then
+	if type(responseHttp) ~= "string" then
 		return nil, "respuesta inválida"
 	end
-	return response
+	return responseHttp
 end
 
 -- Lectura local. Usa la función `readfile` del entorno si existe.
