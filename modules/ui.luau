@@ -399,18 +399,20 @@ function UI:_build()
 		self:_onToggleClicked()
 	end))
 
-	self:_track(titleBar.InputBegan:Connect(function(input, guiInput)
-		if not isPointerDown(guiInput) then
+	-- Nota: el segundo argumento de GuiObject.InputBegan es un booleano
+	-- (gameProcessedEvent), no un InputObject. Se usa el primer argumento.
+	self:_track(titleBar.InputBegan:Connect(function(input)
+		if not isPointerDown(input) then
 			return
 		end
-		self:_startWindowDrag(guiInput.Position)
+		self:_startWindowDrag(input.Position)
 	end))
 
-	self:_track(sliderArea.InputBegan:Connect(function(_, guiInput)
-		if not isPointerDown(guiInput) then
+	self:_track(sliderArea.InputBegan:Connect(function(input)
+		if not isPointerDown(input) then
 			return
 		end
-		self:_updateSliderFromX(guiInput.Position.X)
+		self:_updateSliderFromX(input.Position.X)
 		self:_startPointerDrag(function(moveInput)
 			if isPointerMove(moveInput) then
 				self:_updateSliderFromX(moveInput.Position.X)

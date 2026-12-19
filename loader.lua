@@ -13,7 +13,8 @@ local HttpService = game:GetService("HttpService")
 local Players = game:GetService("Players")
 
 -- Configuración -------------------------------------------------------------
-local REPO_BASE_URL = "https://raw.githubusercontent.com/loxerblox401-star/redzure/main"
+local REPO_BASE_URL = "https://raw.githubusercontent.com/loxerblox401-star/redzure"
+local REPO_REF = "main" -- rama, etiqueta o commit (ej. "ef25aa0") a descargar
 local BYPASS_AUTH = true -- true = omite la validación de Work.ink (pruebas locales)
 
 -- Adaptadores del entorno ---------------------------------------------------
@@ -138,7 +139,7 @@ end
 -- Descarga y compila un archivo del repositorio ------------------------------
 
 local function loadRemoteModule(path: string): (any, string?)
-	local url = joinUrl(REPO_BASE_URL, path)
+	local url = joinUrl(REPO_BASE_URL .. "/" .. REPO_REF, path)
 	local code, requestErr = httpGet(url)
 	if not code then
 		return nil, "http_failed: " .. tostring(requestErr)
