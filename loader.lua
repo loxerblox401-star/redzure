@@ -238,7 +238,7 @@ local deps = {
 	readFile = readFile,
 	writeFile = writeFile,
 	getGuiParent = getGuiParent,
-	repoBaseUrl = REPO_BASE_URL,
+	repoBaseUrl = REPO_BASE_URL .. "/" .. REPO_REF,
 	bypassAuth = BYPASS_AUTH,
 }
 

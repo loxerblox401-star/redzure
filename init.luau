@@ -32,7 +32,8 @@ Redzure.__index = Redzure
 local function joinUrl(baseUrl: string, path: string): string
 	baseUrl = string.gsub(baseUrl, "/+$", "")
 	path = string.gsub(path, "^/+", "")
-	return baseUrl .. "/" .. path
+	-- ?v= evita respuestas viejas en caché de GitHub raw o del ejecutor.
+	return baseUrl .. "/" .. path .. "?v=" .. tostring(os.time())
 end
 
 -- Descarga `path` desde repoBaseUrl, lo compila y devuelve la tabla del módulo.
