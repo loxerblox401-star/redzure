@@ -46,8 +46,19 @@ function Hits.Init(deps: any)
 	self._delay = DEFAULT_DELAY
 	self._destroyed = false
 	self._thread = nil
+	self._lastLog = 0
 
 	return self
+end
+
+-- Imprime como máximo un mensaje cada 2 segundos para no llenar la consola.
+function Hits:_log(message: string)
+	local now = os.clock()
+	if now - self._lastLog < 2 then
+		return
+	end
+	self._lastLog = now
+	print("[Redzure/hits] " .. message)
 end
 
 -- state == nil invierte el estado actual.
@@ -211,18 +222,40 @@ function Hits:_equipTool(character: Model, humanoid: Humanoid): Tool?
 	return nil
 end
 
+-- Simula un clic izquierdo del mouse en la posición del mob en pantalla.
+-- Sirve para juegos que escuchan MouseButton1 o usan mouse.Hit, no solo tools.
+function Hits:_clickAt(mobRoot: BasePart)
+	local camera = workspace.CurrentCamera
+	if not camera then
+		return
+	end
+	local screenPos = camera:WorldToViewportPoint(mobRoot.Position)
+	if screenPos.Z <= 0 then
+		return
+	end
+	pcall(function()
+		local vim = game:GetService("VirtualInputManager")
+		vim:SendMouseMoveEvent(screenPos.X, screenPos.Y, camera)
+		vim:SendMouseButtonEvent(screenPos.X, screenPos.Y, 1, true, game, 1)
+		vim:SendMouseButtonEvent(screenPos.X, screenPos.Y, 1, false, game, 1)
+	end)
+end
+
 function Hits:_tick()
 	local character = self:_getCharacter()
 	if not character then
+		self:_log("sin personaje")
 		return
 	end
 	local root = self:_getRoot(character)
 	if not root then
+		self:_log("personaje sin HumanoidRootPart")
 		return
 	end
 
 	local mob, humanoid = self:_findNearestMob(character, root.Position)
 	if not mob or not humanoid then
+		self:_log(string.format("sin mobs en rango (%d studs)", math.floor(self._range + 0.5)))
 		return
 	end
 	if self._destroyed or not self._enabled then
@@ -247,13 +280,19 @@ function Hits:_tick()
 	if not tool and ownHumanoid then
 		tool = self:_equipTool(character, ownHumanoid)
 	end
-	if not tool then
-		return
+
+	if tool then
+		self:_log(string.format("golpeando a %s con %s", mob.Name, tool.Name))
+		pcall(function()
+			tool:Activate()
+		end)
+	else
+		self:_log(string.format("mob %s cerca, pero sin herramienta equipada", mob.Name))
 	end
 
-	pcall(function()
-		tool:Activate()
-	end)
+	if mobRoot then
+		self:_clickAt(mobRoot)
+	end
 end
 
 return Hits
