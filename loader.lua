@@ -24,26 +24,81 @@ local function joinUrl(baseUrl: string, path: string): string
 	return baseUrl .. "/" .. path
 end
 
--- GET HTTP. Devuelve el cuerpo (string) o (nil, error).
--- Usa game:HttpGet (ejecutores) y si no existe, HttpService:GetAsync (Studio/servidor).
+-- Extrae el cuerpo de una respuesta tipo { Body = "...", StatusCode = 200 }.
+local function extractBody(res: any): string?
+	if type(res) == "string" and res ~= "" then
+		return res
+	end
+	if type(res) == "table" then
+		local body = res.Body or res.body
+		if type(body) == "string" and body ~= "" then
+			return body
+		end
+	end
+	return nil
+end
+
+-- GET HTTP. Devuelve el cuerpo (string) o (nil, error con el detalle de cada método).
+-- Prueba las funciones del ejecutor y, de ultimo, las de Roblox.
 local function httpGet(url: string): (string?, string?)
-	local ok, response = pcall(function()
-		return game:HttpGet(url)
+	local errors = {}
+	local options = { Url = url, Method = "GET" }
+
+	-- 1) request({ Url = ..., Method = "GET" }) — ejecutores modernos
+	local requests = {}
+	if type(request) == "function" then
+		table.insert(requests, request)
+	end
+	if type(http_request) == "function" then
+		table.insert(requests, http_request)
+	end
+	local okSyn = pcall(function()
+		if type(syn) == "table" and type(syn.request) == "function" then
+			table.insert(requests, syn.request)
+		end
 	end)
-	if ok and type(response) == "string" then
-		return response
+	if not okSyn then
+		table.insert(errors, "syn.request: no accesible")
 	end
 
-	local okHttp, responseHttp = pcall(function()
+	if #requests == 0 then
+		table.insert(errors, "request no disponible")
+	end
+	for i, fn in ipairs(requests) do
+		local ok, res = pcall(fn, options)
+		if ok then
+			local body = extractBody(res)
+			if body then
+				return body
+			end
+			local detail = if type(res) == "table"
+				then tostring(res.StatusCode or res.StatusMessage or "respuesta sin cuerpo")
+				else type(res)
+			table.insert(errors, "request #" .. i .. ": " .. detail)
+		else
+			table.insert(errors, "request #" .. i .. ": " .. tostring(res))
+		end
+	end
+
+	-- 2) game:HttpGet
+	local okGet, resGet = pcall(function()
+		return game:HttpGet(url)
+	end)
+	if okGet and type(resGet) == "string" and resGet ~= "" then
+		return resGet
+	end
+	table.insert(errors, "game:HttpGet: " .. tostring(resGet))
+
+	-- 3) HttpService:GetAsync
+	local okHttp, resHttp = pcall(function()
 		return HttpService:GetAsync(url, true)
 	end)
-	if not okHttp then
-		return nil, tostring(responseHttp)
+	if okHttp and type(resHttp) == "string" and resHttp ~= "" then
+		return resHttp
 	end
-	if type(responseHttp) ~= "string" then
-		return nil, "respuesta inválida"
-	end
-	return responseHttp
+	table.insert(errors, "HttpService: " .. tostring(resHttp))
+
+	return nil, table.concat(errors, " | ")
 end
 
 -- Lectura local. Usa la función `readfile` del entorno si existe.
