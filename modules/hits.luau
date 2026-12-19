@@ -156,7 +156,7 @@ function Hits:Toggle(state: any)
 				elseif type(result) == "number" and result > 0 then
 					waitTime = result
 				end
-				task.wait(math.max(waitTime, 0.05))
+				task.wait(math.max(waitTime, 0.02))
 			end
 			self._thread = nil
 		end)
@@ -595,8 +595,14 @@ function Hits:_tick(): number
 		return 0.2
 	end
 
+	-- El slider DELAY marca el ritmo real de los golpes. El cooldown que se
+	-- envia al servidor baja con el, asi que los golpes rapidos se aceptan.
+	local interval = self._delay
+	local hitWait = math.min(HIT_DELAY, interval * 0.5)
+	local cooldownArg = math.max(interval, 0.05)
+
 	local okAttack, errAttack = pcall(function()
-		self._registerAttack:FireServer(attack.cooldown, attack.step)
+		self._registerAttack:FireServer(cooldownArg, attack.step)
 	end)
 	if not okAttack then
 		self:_log("RegisterAttack fallo: " .. tostring(errAttack))
@@ -604,7 +610,7 @@ function Hits:_tick(): number
 	end
 
 	-- El cliente real envia RegisterHit un momento despues del ataque.
-	task.wait(HIT_DELAY)
+	task.wait(hitWait)
 	if self._destroyed or not self._enabled then
 		return 0
 	end
@@ -615,12 +621,12 @@ function Hits:_tick(): number
 		stillMob = self:_findNearestMob(character, root.Position)
 	end
 	if not stillMob then
-		return attack.cooldown - HIT_DELAY
+		return interval - hitWait
 	end
 	local hitPart = self:_getHitPart(stillMob)
 	if not hitPart then
 		self:_log("no encontre una parte del mob para RegisterHit")
-		return attack.cooldown - HIT_DELAY
+		return interval - hitWait
 	end
 
 	self:_log(string.format("golpeando a %s (paso %d, parte %s)", stillMob.Name, attack.step, hitPart.Name))
@@ -631,8 +637,7 @@ function Hits:_tick(): number
 		self:_log("RegisterHit fallo: " .. tostring(errHit))
 	end
 
-	-- Respeta el cooldown del ataque (0.4 s en los pasos 1-3, 0.9 s en el 4).
-	return math.max(self._delay, attack.cooldown - HIT_DELAY)
+	return math.max(interval - hitWait, 0)
 end
 
 return Hits
