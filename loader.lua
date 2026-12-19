@@ -21,7 +21,8 @@ local BYPASS_AUTH = false -- true = omite la validación de Work.ink (pruebas lo
 local function joinUrl(baseUrl: string, path: string): string
 	baseUrl = string.gsub(baseUrl, "/+$", "")
 	path = string.gsub(path, "^/+", "")
-	return baseUrl .. "/" .. path
+	-- ?v= evita que GitHub raw o el ejecutor devuelvan una copia en caché.
+	return baseUrl .. "/" .. path .. "?v=" .. tostring(os.time())
 end
 
 -- Extrae el cuerpo de una respuesta tipo { Body = "...", StatusCode = 200 }.
