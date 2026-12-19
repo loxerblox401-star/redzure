@@ -10,10 +10,12 @@
 		- Botón Hit Near ON/OFF -> hits:Toggle(state)
 		- Slider de rango      -> hits:SetRange(5..100)
 		- Slider de delay      -> hits:SetDelay(0.05..2)
+		- Botón INICIAR/TERMINAR REGISTRO -> logger:Start()/Stop()
+		- Botón COPIAR LOG     -> copia el registro (o lo guarda en redzure_log.txt)
 		- Botón X               -> UI:Destroy() y callback onClosed
 
 	Ciclo de vida (AGENTS.md):
-		Init(deps)      Crea la interfaz. deps.movement es obligatorio; deps.hits y deps.onClosed son opcionales.
+		Init(deps)      Crea la interfaz. deps.movement es obligatorio; deps.hits, deps.logger y deps.onClosed son opcionales.
 		Toggle(state)   Muestra u oculta la ventana (nil = invertir).
 		Destroy()       Desconecta input/eventos y elimina el ScreenGui.
 ]]
@@ -89,6 +91,8 @@ function UI.Init(deps: any)
 	self._deps = deps
 	self._movement = deps.movement
 	self._hits = deps.hits
+	self._logger = deps.logger
+	self._recording = false
 	self._screenGui = nil
 	self._connections = {}
 	self._dragMoveConnection = nil
@@ -148,6 +152,10 @@ function UI:Destroy()
 	self._deps = nil
 	self._movement = nil
 	self._hits = nil
+	self._logger = nil
+	self._recordButton = nil
+	self._recordStroke = nil
+	self._copyButton = nil
 	self._main = nil
 	self._titleBar = nil
 	self._toggleButton = nil
@@ -232,7 +240,7 @@ function UI:_build()
 	-- Ventana principal -----------------------------------------------------
 	local main = create("Frame", {
 		Name = "Window",
-		Size = UDim2.fromOffset(300, 304),
+		Size = UDim2.fromOffset(300, 340),
 		Position = UDim2.fromOffset(60, 60),
 		BackgroundColor3 = PALETTE.background,
 		BorderSizePixel = 0,
@@ -449,7 +457,59 @@ function UI:_build()
 		end,
 	})
 
+	-- Botones del grabador -------------------------------------------------
+	local recordButton = create("TextButton", {
+		Name = "RecordButton",
+		Size = UDim2.fromOffset(150, 28),
+		Position = UDim2.fromOffset(14, 296),
+		BackgroundColor3 = PALETTE.control,
+		BorderSizePixel = 0,
+		Text = "INICIAR REGISTRO",
+		TextColor3 = PALETTE.text,
+		TextSize = 11,
+		Font = Enum.Font.GothamBold,
+		AutoButtonColor = false,
+		Parent = main,
+	})
+	create("UICorner", { CornerRadius = UDim.new(0, 6), Parent = recordButton })
+	local recordStroke = create("UIStroke", {
+		Color = PALETTE.electric,
+		Thickness = 1,
+		Parent = recordButton,
+	})
+	self._recordButton = recordButton
+	self._recordStroke = recordStroke
+
+	local copyButton = create("TextButton", {
+		Name = "CopyLogButton",
+		Size = UDim2.fromOffset(114, 28),
+		Position = UDim2.fromOffset(172, 296),
+		BackgroundColor3 = PALETTE.control,
+		BorderSizePixel = 0,
+		Text = "COPIAR LOG",
+		TextColor3 = PALETTE.text,
+		TextSize = 11,
+		Font = Enum.Font.GothamBold,
+		AutoButtonColor = false,
+		Parent = main,
+	})
+	create("UICorner", { CornerRadius = UDim.new(0, 6), Parent = copyButton })
+	create("UIStroke", {
+		Color = PALETTE.electric,
+		Thickness = 1,
+		Parent = copyButton,
+	})
+	self._copyButton = copyButton
+
 	-- Eventos ----------------------------------------------------------------
+	self:_track(recordButton.MouseButton1Click:Connect(function()
+		self:_onRecordClicked()
+	end))
+
+	self:_track(copyButton.MouseButton1Click:Connect(function()
+		self:_onCopyClicked()
+	end))
+
 	self:_track(closeButton.MouseButton1Click:Connect(function()
 		self:Destroy()
 	end))
@@ -616,6 +676,76 @@ function UI:_addSlider(parent: Instance, opts: any): any
 
 	slider:setValue(opts.value)
 	return slider
+end
+
+function UI:_refreshRecordButton()
+	local button = self._recordButton
+	local stroke = self._recordStroke
+	if not button then
+		return
+	end
+
+	if self._recording then
+		button.Text = "TERMINAR REGISTRO"
+		button.BackgroundColor3 = PALETTE.crimson
+		if stroke then
+			stroke.Color = PALETTE.crimson
+		end
+	else
+		button.Text = "INICIAR REGISTRO"
+		button.BackgroundColor3 = PALETTE.control
+		if stroke then
+			stroke.Color = PALETTE.electric
+		end
+	end
+	button.TextColor3 = PALETTE.text
+end
+
+function UI:_onRecordClicked()
+	if self._destroyed or not self._logger then
+		return
+	end
+
+	if self._logger:IsRecording() then
+		self._logger:Stop()
+		self._recording = false
+	else
+		self._logger:Start()
+		self._recording = true
+	end
+	self:_refreshRecordButton()
+end
+
+function UI:_onCopyClicked()
+	if self._destroyed or not self._logger then
+		return
+	end
+
+	local text = self._logger:GetLog()
+	if text == "" then
+		print("[Redzure/ui] No hay nada registrado todavia.")
+		return
+	end
+
+	local copied = false
+	if type(setclipboard) == "function" then
+		local ok = pcall(setclipboard, text)
+		copied = ok
+	end
+	if copied then
+		print(string.format("[Redzure/ui] Log copiado al portapapeles (%d caracteres).", #text))
+		return
+	end
+
+	if type(writefile) == "function" then
+		local ok = pcall(writefile, "redzure_log.txt", text)
+		if ok then
+			print("[Redzure/ui] No se pudo copiar; log guardado en redzure_log.txt")
+			return
+		end
+	end
+
+	print("[Redzure/ui] No se pudo copiar. Log:\n" .. text)
 end
 
 function UI:_refreshHitButton()

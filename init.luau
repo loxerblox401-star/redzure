@@ -81,6 +81,7 @@ function Redzure.Init(deps: any)
 	self._auth = nil
 	self._movement = nil
 	self._hits = nil
+	self._logger = nil
 	self._ui = nil
 	self._lastError = nil
 
@@ -134,6 +135,13 @@ function Redzure:_startCore()
 		return
 	end
 
+	local Logger, loggerErr = self._loadRemoteModule("modules/logger.luau")
+	if not Logger then
+		self._lastError = "logger: " .. tostring(loggerErr)
+		warn("[Redzure] No se pudo cargar modules/logger.luau: " .. tostring(loggerErr))
+		return
+	end
+
 	local UIModule, uiErr = self._loadRemoteModule("modules/ui.luau")
 	if not UIModule then
 		self._lastError = "ui: " .. tostring(uiErr)
@@ -149,9 +157,13 @@ function Redzure:_startCore()
 	local hits = Hits.Init({ player = Players.LocalPlayer })
 	self._hits = hits
 
+	local logger = Logger.Init({ player = Players.LocalPlayer })
+	self._logger = logger
+
 	local ui = UIModule.Init({
 		movement = movement,
 		hits = hits,
+		logger = logger,
 		getGuiParent = self._deps.getGuiParent,
 		onClosed = function()
 			self:Destroy()
@@ -179,14 +191,19 @@ function Redzure:Destroy()
 	local ui = self._ui
 	local movement = self._movement
 	local hits = self._hits
+	local logger = self._logger
 	local auth = self._auth
 	self._ui = nil
 	self._movement = nil
 	self._hits = nil
+	self._logger = nil
 	self._auth = nil
 
 	if ui then
 		ui:Destroy()
+	end
+	if logger then
+		logger:Destroy()
 	end
 	if hits then
 		hits:Destroy()
