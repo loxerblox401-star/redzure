@@ -101,6 +101,9 @@ function Hits.Init(deps: any)
 	deps = deps or {}
 
 	self._player = deps.player or Players.LocalPlayer
+	self._netwatch = deps.netwatch
+	self._watch = nil
+	self._logger = nil
 	self._enabled = false
 	self._range = DEFAULT_RANGE
 	self._delay = DEFAULT_DELAY
@@ -114,6 +117,7 @@ function Hits.Init(deps: any)
 	self._hitPart = nil
 	self._stepIndex = 0
 	self._partIndex = 0
+	self._sessionLogged = false
 
 	self._namecallHooked = false
 	self._originalNamecall = nil
@@ -210,6 +214,11 @@ function Hits:RefreshSession()
 	self._session = nil
 end
 
+-- Permite que el modulo escriba sus mensajes en el registro del logger.
+function Hits:SetLogger(logger: any)
+	self._logger = logger
+end
+
 -- ---------------------------------------------------------------------------
 -- Remotos y sesion
 -- ---------------------------------------------------------------------------
@@ -279,8 +288,54 @@ function Hits:_computeSession(): string?
 	return nil
 end
 
+-- Guarda la sesion y la parte de un RegisterHit real.
+function Hits:_captureFromHit(part: any, session: any)
+	local changed = false
+	if type(session) == "string" and #session >= 4 and session ~= self._session then
+		self._session = session
+		changed = true
+	end
+	if typeof(part) == "Instance" and part:IsA("BasePart") then
+		self._hitPart = part
+	end
+	if changed then
+		self:_log("sesion capturada: " .. tostring(session))
+	end
+end
+
 -- Observa los golpes reales del jugador para copiar la sesion y la parte usada.
 function Hits:_hookCapture()
+	-- 1) Hook compartido (netwatch).
+	if self._netwatch then
+		if self._watch then
+			return
+		end
+		local hits = self
+		self._watch = self._netwatch:Watch(nil, function(remote, method, part, _arg2, _arg3, session)
+			if not hits._enabled or method ~= "FireServer" then
+				return
+			end
+			local okName, name = pcall(function()
+				return remote.Name
+			end)
+			if not okName or name ~= "RE/RegisterHit" then
+				return
+			end
+			hits:_captureFromHit(part, session)
+		end)
+		if self._watch then
+			self._namecallHooked = true
+			if not self._sessionLogged then
+				self._sessionLogged = true
+				self:_log("escuchando RE/RegisterHit para capturar la sesion")
+			end
+		else
+			self:_log("netwatch no pudo enganchar FireServer")
+		end
+		return
+	end
+
+	-- 2) Respaldo: hook propio si se usa sin netwatch.
 	if self._namecallHooked then
 		return
 	end
@@ -297,12 +352,7 @@ function Hits:_hookCapture()
 					return ...
 				end, ...)
 				if okArgs then
-					if type(session) == "string" and #session >= 4 then
-						hits._session = session
-					end
-					if typeof(part) == "Instance" and part:IsA("BasePart") then
-						hits._hitPart = part
-					end
+					hits:_captureFromHit(part, session)
 				end
 			end
 			return original(target, ...)
@@ -319,6 +369,14 @@ function Hits:_hookCapture()
 end
 
 function Hits:_unhookCapture()
+	if self._watch then
+		pcall(function()
+			self._watch.Disconnect()
+		end)
+		self._watch = nil
+		self._namecallHooked = false
+		return
+	end
 	if not self._namecallHooked or not self._originalNamecall then
 		return
 	end
@@ -439,6 +497,11 @@ function Hits:_getHitPart(character: Model): BasePart?
 end
 
 function Hits:_log(message: string)
+	if self._logger and type(self._logger.Note) == "function" then
+		pcall(function()
+			self._logger:Note("[hits] " .. message)
+		end)
+	end
 	local now = os.clock()
 	if now - self._lastLog < 2 then
 		return
@@ -532,7 +595,8 @@ function Hits:_tick(): number
 			self:_clickAt(mobRoot)
 		end
 		self:_log("sesion no disponible aun: golpea una vez al aire para capturarla")
-		return self._delay
+		-- El juego solo acepta un ataque nuevo cada ~0.4 s.
+		return math.max(self._delay, 0.4)
 	end
 
 	self._stepIndex = (self._stepIndex % #ATTACK_STEPS) + 1

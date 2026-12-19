@@ -82,6 +82,7 @@ function Redzure.Init(deps: any)
 	self._movement = nil
 	self._hits = nil
 	self._logger = nil
+	self._netwatch = nil
 	self._ui = nil
 	self._lastError = nil
 
@@ -128,6 +129,13 @@ function Redzure:_startCore()
 		return
 	end
 
+	local NetWatch, netwatchErr = self._loadRemoteModule("modules/netwatch.luau")
+	if not NetWatch then
+		self._lastError = "netwatch: " .. tostring(netwatchErr)
+		warn("[Redzure] No se pudo cargar modules/netwatch.luau: " .. tostring(netwatchErr))
+		return
+	end
+
 	local Hits, hitsErr = self._loadRemoteModule("modules/hits.luau")
 	if not Hits then
 		self._lastError = "hits: " .. tostring(hitsErr)
@@ -154,11 +162,15 @@ function Redzure:_startCore()
 	local movement = Movement.Init({ player = Players.LocalPlayer })
 	self._movement = movement
 
-	local hits = Hits.Init({ player = Players.LocalPlayer })
+	local netwatch = NetWatch.Init({})
+	self._netwatch = netwatch
+
+	local hits = Hits.Init({ player = Players.LocalPlayer, netwatch = netwatch })
 	self._hits = hits
 
-	local logger = Logger.Init({ player = Players.LocalPlayer })
+	local logger = Logger.Init({ player = Players.LocalPlayer, netwatch = netwatch })
 	self._logger = logger
+	hits:SetLogger(logger)
 
 	local ui = UIModule.Init({
 		movement = movement,
@@ -192,11 +204,13 @@ function Redzure:Destroy()
 	local movement = self._movement
 	local hits = self._hits
 	local logger = self._logger
+	local netwatch = self._netwatch
 	local auth = self._auth
 	self._ui = nil
 	self._movement = nil
 	self._hits = nil
 	self._logger = nil
+	self._netwatch = nil
 	self._auth = nil
 
 	if ui then
@@ -207,6 +221,9 @@ function Redzure:Destroy()
 	end
 	if hits then
 		hits:Destroy()
+	end
+	if netwatch then
+		netwatch:Destroy()
 	end
 	if movement then
 		movement:Destroy()

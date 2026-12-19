@@ -104,6 +104,8 @@ function Logger.Init(deps: any)
 	deps = deps or {}
 
 	self._player = deps.player or Players.LocalPlayer
+	self._netwatch = deps.netwatch
+	self._netwatchWatch = nil
 	self._recording = false
 	self._destroyed = false
 	self._lines = {}
@@ -164,7 +166,11 @@ function Logger:Stop()
 	table.clear(self._connections)
 
 	self._sampleThread = nil
-	self:_unhookNamecall()
+	-- Con netwatch el hook compartido sigue activo; solo se desconecta el
+	-- hook propio cuando el logger funciona sin netwatch.
+	if not self._netwatch then
+		self:_unhookNamecall()
+	end
 
 	print(string.format("[Redzure/logger] Registro terminado: %d lineas.", #self._lines))
 end
@@ -177,7 +183,22 @@ function Logger:Destroy()
 		self:Stop()
 	end
 	self._destroyed = true
+	if self._netwatchWatch then
+		pcall(function()
+			self._netwatchWatch.Disconnect()
+		end)
+		self._netwatchWatch = nil
+	end
+	self._netwatch = nil
 	self._player = nil
+end
+
+-- Agrega una linea informativa al registro (si se esta grabando).
+function Logger:Note(text: string)
+	if self._destroyed or not self._recording then
+		return
+	end
+	self:_append("info", tostring(text))
 end
 
 function Logger:IsRecording(): boolean
@@ -333,12 +354,35 @@ end
 
 -- Hook de FireServer / InvokeServer. Si el ejecutor no lo permite, se omite.
 function Logger:_hookNamecall()
+	local logger = self
+
+	-- 1) Hook compartido (netwatch): evita pisar el hook de otros modulos.
+	if self._netwatch then
+		self._netwatchWatch = self._netwatch:Watch(nil, function(remote, method, ...)
+			if not logger._recording then
+				return
+			end
+			local okName, name = pcall(function()
+				return remote.Name
+			end)
+			local okArgs, argsText = pcall(formatArgs, ...)
+			if okName and okArgs then
+				logger:_append("remote-out", method .. " " .. tostring(name) .. " " .. argsText)
+			end
+		end)
+		if self._netwatchWatch then
+			self:_append("info", "remotos de salida activos (FireServer/InvokeServer)")
+		else
+			self:_append("info", "no se pudo enganchar FireServer: netwatch no disponible")
+		end
+		return
+	end
+
+	-- 2) Respaldo: hook propio si el logger se usa sin netwatch.
 	if type(hookmetamethod) ~= "function" or type(getnamecallmethod) ~= "function" then
 		self:_append("info", "hookmetamethod no disponible: no se registran envios al servidor")
 		return
 	end
-
-	local logger = self
 	local original
 	local ok, result = pcall(function()
 		original = hookmetamethod(game, "__namecall", function(target, ...)
