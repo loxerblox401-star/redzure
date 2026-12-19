@@ -14,7 +14,7 @@ local Players = game:GetService("Players")
 
 -- Configuración -------------------------------------------------------------
 local REPO_BASE_URL = "https://raw.githubusercontent.com/loxerblox401-star/redzure/main"
-local BYPASS_AUTH = false -- true = omite la validación de Work.ink (pruebas locales)
+local BYPASS_AUTH = true -- true = omite la validación de Work.ink (pruebas locales)
 
 -- Adaptadores del entorno ---------------------------------------------------
 
