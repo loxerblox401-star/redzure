@@ -1,0 +1,566 @@
+--[[
+	Redzure — modules/ui.luau
+
+	Ventana flotante arrastrable (ScreenGui) con la identidad visual Redzure:
+		fondo oscuro mate #121216, rojo carmesí #E63946, azul eléctrico #00B4D8.
+
+	Contenido:
+		- Botón Noclip ON/OFF  -> movement:Toggle(state)
+		- Slider de velocidad  -> movement:SetWalkSpeed(16..250)
+		- Botón X               -> UI:Destroy() y callback onClosed
+
+	Ciclo de vida (AGENTS.md):
+		Init(deps)      Crea la interfaz. deps.movement es obligatorio; deps.onClosed es opcional.
+		Toggle(state)   Muestra u oculta la ventana (nil = invertir).
+		Destroy()       Desconecta input/eventos y elimina el ScreenGui.
+]]
+
+local Players = game:GetService("Players")
+local UserInputService = game:GetService("UserInputService")
+
+local PALETTE = {
+	background = Color3.fromRGB(18, 18, 22), -- #121216
+	surface = Color3.fromRGB(27, 27, 34),
+	control = Color3.fromRGB(38, 38, 46),
+	text = Color3.fromRGB(242, 242, 245),
+	muted = Color3.fromRGB(138, 138, 150),
+	crimson = Color3.fromRGB(230, 57, 70), -- #E63946
+	electric = Color3.fromRGB(0, 180, 216), -- #00B4D8
+}
+
+local MIN_SPEED = 16
+local MAX_SPEED = 250
+local DEFAULT_SPEED = 16
+
+local UI = {}
+UI.__index = UI
+
+local function create(className: string, props: { [string]: any }?, children: { Instance }?): any
+	local instance = Instance.new(className)
+	local parent = nil
+	if props then
+		parent = props.Parent
+		for key, value in pairs(props) do
+			if key ~= "Parent" then
+				(instance :: any)[key] = value
+			end
+		end
+		if parent then
+			instance.Parent = parent
+		end
+	end
+	if children then
+		for _, child in ipairs(children) do
+			child.Parent = instance
+		end
+	end
+	return instance
+end
+
+local function disconnect(connection: any)
+	if connection then
+		pcall(function()
+			connection:Disconnect()
+		end)
+	end
+end
+
+local function isPointerDown(input: InputObject): boolean
+	local inputType = input.UserInputType
+	return inputType == Enum.UserInputType.MouseButton1 or inputType == Enum.UserInputType.Touch
+end
+
+local function isPointerMove(input: InputObject): boolean
+	local inputType = input.UserInputType
+	return inputType == Enum.UserInputType.MouseMovement or inputType == Enum.UserInputType.Touch
+end
+
+-- ---------------------------------------------------------------------------
+-- Ciclo de vida
+-- ---------------------------------------------------------------------------
+
+function UI.Init(deps: any)
+	local self = setmetatable({}, UI)
+	deps = deps or {}
+
+	self._deps = deps
+	self._movement = deps.movement
+	self._screenGui = nil
+	self._connections = {}
+	self._dragMoveConnection = nil
+	self._dragEndConnection = nil
+	self._dragOnChanged = nil
+	self._speed = DEFAULT_SPEED
+	self._noclip = false
+	self._visible = true
+	self._destroyed = false
+
+	self:_build()
+	self:_refreshNoclipButton()
+	self:_applySpeed(self._speed)
+
+	return self
+end
+
+-- state == nil invierte la visibilidad de la ventana.
+function UI:Toggle(state: any)
+	if self._destroyed or not self._screenGui then
+		return
+	end
+
+	if state == nil then
+		self._visible = not self._visible
+	else
+		self._visible = state == true
+	end
+	self._screenGui.Enabled = self._visible
+end
+
+function UI:Destroy()
+	if self._destroyed then
+		return
+	end
+	self._destroyed = true
+
+	self:_stopPointerDrag()
+
+	for _, connection in ipairs(self._connections) do
+		disconnect(connection)
+	end
+	table.clear(self._connections)
+
+	if self._screenGui then
+		self._screenGui:Destroy()
+		self._screenGui = nil
+	end
+
+	local deps = self._deps
+	self._deps = nil
+	self._movement = nil
+	self._main = nil
+	self._titleBar = nil
+	self._toggleButton = nil
+	self._toggleStroke = nil
+	self._closeButton = nil
+	self._speedLabel = nil
+	self._sliderArea = nil
+	self._sliderFill = nil
+	self._sliderKnob = nil
+
+	local onClosed = deps and deps.onClosed
+	if type(onClosed) == "function" then
+		local ok, err = pcall(onClosed)
+		if not ok then
+			warn("[Redzure/ui] onClosed falló: " .. tostring(err))
+		end
+	end
+end
+
+-- ---------------------------------------------------------------------------
+-- Construcción de la interfaz
+-- ---------------------------------------------------------------------------
+
+function UI:_resolveParent(): Instance?
+	-- 1) Adaptador inyectado: deps.getGuiParent()
+	local getGuiParent = self._deps.getGuiParent
+	if type(getGuiParent) == "function" then
+		local ok, result = pcall(getGuiParent)
+		if ok and result then
+			return result
+		end
+	end
+
+	-- 2) Parent explícito en deps (útil en pruebas)
+	local parent = self._deps.parent
+	if parent then
+		return parent
+	end
+
+	-- 3) Respaldo: PlayerGui del jugador local
+	local player = Players.LocalPlayer
+	if not player then
+		return nil
+	end
+	local playerGui = player:FindFirstChildOfClass("PlayerGui")
+	if not playerGui then
+		local ok, result = pcall(function()
+			return player:WaitForChild("PlayerGui", 5)
+		end)
+		playerGui = if ok then result else nil
+	end
+	return playerGui
+end
+
+function UI:_track(connection: any): any
+	table.insert(self._connections, connection)
+	return connection
+end
+
+function UI:_build()
+	local parent = self:_resolveParent()
+	if not parent then
+		warn("[Redzure/ui] No se encontró PlayerGui; la interfaz no se creó.")
+		return
+	end
+
+	local screenGui = create("ScreenGui", {
+		Name = "RedzureUI",
+		ResetOnSpawn = false,
+		IgnoreGuiInset = true,
+		DisplayOrder = 100,
+		ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
+		Enabled = true,
+	})
+	screenGui.Parent = parent
+	self._screenGui = screenGui
+
+	-- Ventana principal -----------------------------------------------------
+	local main = create("Frame", {
+		Name = "Window",
+		Size = UDim2.fromOffset(300, 204),
+		Position = UDim2.fromOffset(60, 60),
+		BackgroundColor3 = PALETTE.background,
+		BorderSizePixel = 0,
+		ClipsDescendants = true,
+		Active = true,
+	})
+	create("UICorner", { CornerRadius = UDim.new(0, 10), Parent = main })
+	create("UIStroke", {
+		Color = PALETTE.electric,
+		Thickness = 1.5,
+		Transparency = 0.35,
+		Parent = main,
+	})
+	main.Parent = screenGui
+	self._main = main
+
+	-- Barra de título (zona de arrastre) ------------------------------------
+	local titleBar = create("Frame", {
+		Name = "TitleBar",
+		Size = UDim2.new(1, 0, 0, 38),
+		Position = UDim2.fromOffset(0, 0),
+		BackgroundColor3 = PALETTE.surface,
+		BorderSizePixel = 0,
+		Active = true,
+		Parent = main,
+	})
+	create("TextLabel", {
+		Name = "Title",
+		Size = UDim2.new(1, -60, 1, 0),
+		Position = UDim2.fromOffset(14, 0),
+		BackgroundTransparency = 1,
+		Text = "REDZURE",
+		TextColor3 = PALETTE.electric,
+		TextSize = 15,
+		Font = Enum.Font.GothamBold,
+		TextXAlignment = Enum.TextXAlignment.Left,
+		Parent = titleBar,
+	})
+	create("Frame", {
+		Name = "Divider",
+		Size = UDim2.new(1, 0, 0, 1),
+		Position = UDim2.new(0, 0, 1, -1),
+		BackgroundColor3 = PALETTE.electric,
+		BackgroundTransparency = 0.5,
+		BorderSizePixel = 0,
+		Parent = titleBar,
+	})
+	self._titleBar = titleBar
+
+	local closeButton = create("TextButton", {
+		Name = "CloseButton",
+		Size = UDim2.fromOffset(30, 30),
+		AnchorPoint = Vector2.new(1, 0.5),
+		Position = UDim2.new(1, -6, 0.5, 0),
+		BackgroundTransparency = 1,
+		Text = "X",
+		TextColor3 = PALETTE.muted,
+		TextSize = 16,
+		Font = Enum.Font.GothamBold,
+		AutoButtonColor = false,
+		Parent = titleBar,
+	})
+	self._closeButton = closeButton
+
+	-- Botón Noclip ----------------------------------------------------------
+	local toggleButton = create("TextButton", {
+		Name = "NoclipToggle",
+		Size = UDim2.new(1, -28, 0, 34),
+		Position = UDim2.fromOffset(14, 52),
+		BackgroundColor3 = PALETTE.control,
+		BorderSizePixel = 0,
+		Text = "NOCLIP: OFF",
+		TextColor3 = PALETTE.text,
+		TextSize = 13,
+		Font = Enum.Font.GothamBold,
+		AutoButtonColor = false,
+		Parent = main,
+	})
+	create("UICorner", { CornerRadius = UDim.new(0, 6), Parent = toggleButton })
+	local toggleStroke = create("UIStroke", {
+		Color = PALETTE.electric,
+		Thickness = 1,
+		Parent = toggleButton,
+	})
+	self._toggleButton = toggleButton
+	self._toggleStroke = toggleStroke
+
+	-- Cabecera de velocidad -------------------------------------------------
+	create("TextLabel", {
+		Name = "SpeedTitle",
+		Size = UDim2.fromOffset(140, 16),
+		Position = UDim2.fromOffset(14, 100),
+		BackgroundTransparency = 1,
+		Text = "VELOCIDAD",
+		TextColor3 = PALETTE.muted,
+		TextSize = 12,
+		Font = Enum.Font.GothamBold,
+		TextXAlignment = Enum.TextXAlignment.Left,
+		Parent = main,
+	})
+	local speedLabel = create("TextLabel", {
+		Name = "SpeedValue",
+		Size = UDim2.fromOffset(90, 20),
+		AnchorPoint = Vector2.new(1, 0),
+		Position = UDim2.new(1, -14, 0, 98),
+		BackgroundTransparency = 1,
+		Text = tostring(DEFAULT_SPEED),
+		TextColor3 = PALETTE.electric,
+		TextSize = 16,
+		Font = Enum.Font.GothamBold,
+		TextXAlignment = Enum.TextXAlignment.Right,
+		Parent = main,
+	})
+	self._speedLabel = speedLabel
+
+	-- Slider de velocidad ---------------------------------------------------
+	local sliderArea = create("Frame", {
+		Name = "SpeedSlider",
+		Size = UDim2.new(1, -28, 0, 24),
+		Position = UDim2.fromOffset(14, 128),
+		BackgroundTransparency = 1,
+		Active = true,
+		Parent = main,
+	})
+	local track = create("Frame", {
+		Name = "Track",
+		Size = UDim2.new(1, 0, 0, 6),
+		Position = UDim2.new(0, 0, 0.5, -3),
+		BackgroundColor3 = PALETTE.control,
+		BorderSizePixel = 0,
+		Parent = sliderArea,
+	})
+	create("UICorner", { CornerRadius = UDim.new(1, 0), Parent = track })
+	local fill = create("Frame", {
+		Name = "Fill",
+		Size = UDim2.fromScale(0, 1),
+		Position = UDim2.fromOffset(0, 0),
+		BackgroundColor3 = PALETTE.electric,
+		BorderSizePixel = 0,
+		Parent = track,
+	})
+	create("UICorner", { CornerRadius = UDim.new(1, 0), Parent = fill })
+	local knob = create("Frame", {
+		Name = "Knob",
+		Size = UDim2.fromOffset(16, 16),
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.new(0, 0, 0.5, 0),
+		BackgroundColor3 = PALETTE.text,
+		BorderSizePixel = 0,
+		Active = false,
+		Parent = sliderArea,
+	})
+	create("UICorner", { CornerRadius = UDim.new(1, 0), Parent = knob })
+	create("UIStroke", { Color = PALETTE.electric, Thickness = 2, Parent = knob })
+	self._sliderArea = sliderArea
+	self._sliderFill = fill
+	self._sliderKnob = knob
+
+	-- Pie --------------------------------------------------------------------
+	create("TextLabel", {
+		Name = "RangeHint",
+		Size = UDim2.new(1, -28, 0, 14),
+		Position = UDim2.fromOffset(14, 168),
+		BackgroundTransparency = 1,
+		Text = string.format("Rango: %d - %d", MIN_SPEED, MAX_SPEED),
+		TextColor3 = PALETTE.muted,
+		TextSize = 11,
+		Font = Enum.Font.Gotham,
+		TextXAlignment = Enum.TextXAlignment.Left,
+		Parent = main,
+	})
+
+	-- Eventos ----------------------------------------------------------------
+	self:_track(closeButton.MouseButton1Click:Connect(function()
+		self:Destroy()
+	end))
+
+	self:_track(toggleButton.MouseButton1Click:Connect(function()
+		self:_onToggleClicked()
+	end))
+
+	self:_track(titleBar.InputBegan:Connect(function(input, guiInput)
+		if not isPointerDown(guiInput) then
+			return
+		end
+		self:_startWindowDrag(guiInput.Position)
+	end))
+
+	self:_track(sliderArea.InputBegan:Connect(function(_, guiInput)
+		if not isPointerDown(guiInput) then
+			return
+		end
+		self:_updateSliderFromX(guiInput.Position.X)
+		self:_startPointerDrag(function(moveInput)
+			if isPointerMove(moveInput) then
+				self:_updateSliderFromX(moveInput.Position.X)
+			end
+		end)
+	end))
+
+	-- Pequeño realce del botón de cierre.
+	self:_track(closeButton.MouseEnter:Connect(function()
+		if not self._destroyed then
+			closeButton.TextColor3 = PALETTE.crimson
+		end
+	end))
+	self:_track(closeButton.MouseLeave:Connect(function()
+		if not self._destroyed then
+			closeButton.TextColor3 = PALETTE.muted
+		end
+	end))
+end
+
+-- ---------------------------------------------------------------------------
+-- Lógica de controles
+-- ---------------------------------------------------------------------------
+
+function UI:_refreshNoclipButton()
+	local button = self._toggleButton
+	local stroke = self._toggleStroke
+	if not button then
+		return
+	end
+
+	if self._noclip then
+		button.Text = "NOCLIP: ON"
+		button.BackgroundColor3 = PALETTE.crimson
+		if stroke then
+			stroke.Color = PALETTE.crimson
+		end
+	else
+		button.Text = "NOCLIP: OFF"
+		button.BackgroundColor3 = PALETTE.control
+		if stroke then
+			stroke.Color = PALETTE.electric
+		end
+	end
+	button.TextColor3 = PALETTE.text
+end
+
+function UI:_onToggleClicked()
+	if self._destroyed then
+		return
+	end
+	self._noclip = not self._noclip
+	if self._movement then
+		self._movement:Toggle(self._noclip)
+	end
+	self:_refreshNoclipButton()
+end
+
+function UI:_applySpeed(value: number)
+	value = math.clamp(math.floor(value + 0.5), MIN_SPEED, MAX_SPEED)
+	self._speed = value
+
+	if self._speedLabel then
+		self._speedLabel.Text = tostring(value)
+	end
+
+	local ratio = (value - MIN_SPEED) / (MAX_SPEED - MIN_SPEED)
+	if self._sliderFill then
+		self._sliderFill.Size = UDim2.fromScale(ratio, 1)
+	end
+	if self._sliderKnob then
+		self._sliderKnob.Position = UDim2.new(ratio, 0, 0.5, 0)
+	end
+
+	if self._movement then
+		self._movement:SetWalkSpeed(value)
+	end
+end
+
+function UI:_updateSliderFromX(x: number)
+	local area = self._sliderArea
+	if not area then
+		return
+	end
+
+	local width = area.AbsoluteSize.X
+	if width <= 0 then
+		return
+	end
+
+	local ratio = math.clamp((x - area.AbsolutePosition.X) / width, 0, 1)
+	self:_applySpeed(MIN_SPEED + ratio * (MAX_SPEED - MIN_SPEED))
+end
+
+-- ---------------------------------------------------------------------------
+-- Arrastre (ventana y slider)
+-- ---------------------------------------------------------------------------
+
+function UI:_startWindowDrag(pointerStart: Vector2)
+	local main = self._main
+	if not main then
+		return
+	end
+
+	local offset = main.AbsolutePosition - pointerStart
+	self:_startPointerDrag(function(moveInput)
+		if not self._main then
+			return
+		end
+		if isPointerMove(moveInput) then
+			main.Position = UDim2.fromOffset(moveInput.Position.X + offset.X, moveInput.Position.Y + offset.Y)
+		end
+	end)
+end
+
+function UI:_startPointerDrag(onChanged: (InputObject) -> ())
+	self:_stopPointerDrag()
+	if self._destroyed then
+		return
+	end
+
+	self._dragOnChanged = function(input: InputObject)
+		if self._destroyed or not self._dragOnChanged then
+			return
+		end
+		if isPointerMove(input) then
+			onChanged(input)
+		end
+	end
+
+	self._dragMoveConnection = UserInputService.InputChanged:Connect(function(input)
+		local handler = self._dragOnChanged
+		if handler then
+			handler(input)
+		end
+	end)
+
+	self._dragEndConnection = UserInputService.InputEnded:Connect(function(input)
+		if isPointerDown(input) then
+			self:_stopPointerDrag()
+		end
+	end)
+end
+
+function UI:_stopPointerDrag()
+	disconnect(self._dragMoveConnection)
+	self._dragMoveConnection = nil
+	disconnect(self._dragEndConnection)
+	self._dragEndConnection = nil
+	self._dragOnChanged = nil
+end
+
+return UI
