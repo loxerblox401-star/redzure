@@ -5,7 +5,10 @@
 	rango usando los remotos reales del juego (estilo Blox Fruits):
 
 		ReplicatedStorage.Modules.Net["RE/RegisterAttack"]:FireServer(cooldown, paso)
-		ReplicatedStorage.Modules.Net["RE/RegisterHit"]:FireServer(parte, {}, nil, sesion)
+		ReplicatedStorage.Modules.Net["RE/RegisterHit"]:FireServer(parteDelMob, {}, nil, sesion)
+
+	El primer argumento de RegisterHit debe ser una parte del mob objetivo
+	(el servidor valida el golpe contra esa parte).
 
 	La sesion de combate se obtiene de dos formas:
 		1) Calculandola con SendHitsToServer (como en scripts publicos de Blox Fruits).
@@ -45,22 +48,15 @@ local ATTACK_STEPS = {
 	{ cooldown = 0.9, step = 4 },
 }
 
--- Partes del personaje que el cliente envia en RegisterHit.
-local BODY_PARTS = {
-	"RightUpperLeg",
-	"LeftLowerLeg",
-	"LeftHand",
-	"UpperTorso",
-	"LeftUpperArm",
-	"LeftUpperLeg",
+-- Partes del mob que se prueban, en orden de preferencia, para RegisterHit.
+local MOB_PARTS = {
 	"RightLowerLeg",
-	"RightUpperArm",
-	"RightLowerArm",
-	"LeftLowerArm",
-	"RightHand",
+	"LeftLowerLeg",
+	"UpperTorso",
 	"LowerTorso",
 	"Torso",
 	"HumanoidRootPart",
+	"Head",
 }
 
 local Hits = {}
@@ -288,17 +284,10 @@ function Hits:_computeSession(): string?
 	return nil
 end
 
--- Guarda la sesion y la parte de un RegisterHit real.
-function Hits:_captureFromHit(part: any, session: any)
-	local changed = false
+-- Guarda la sesion de un RegisterHit real.
+function Hits:_captureFromHit(_part: any, session: any)
 	if type(session) == "string" and #session >= 4 and session ~= self._session then
 		self._session = session
-		changed = true
-	end
-	if typeof(part) == "Instance" and part:IsA("BasePart") then
-		self._hitPart = part
-	end
-	if changed then
 		self:_log("sesion capturada: " .. tostring(session))
 	end
 end
@@ -479,21 +468,20 @@ function Hits:_equipTool(character: Model, humanoid: Humanoid): Tool?
 	return nil
 end
 
--- Devuelve una parte del personaje, rotando por la lista como hace el cliente real.
-function Hits:_getHitPart(character: Model): BasePart?
-	local captured = self._hitPart
-	if captured and captured:IsDescendantOf(character) then
-		return captured
-	end
-	for offset = 0, #BODY_PARTS - 1 do
-		local index = ((self._partIndex + offset) % #BODY_PARTS) + 1
-		local part = character:FindFirstChild(BODY_PARTS[index])
+-- Devuelve una parte del mob objetivo para RegisterHit.
+function Hits:_getHitPart(mob: Model): BasePart?
+	for _, name in ipairs(MOB_PARTS) do
+		local part = mob:FindFirstChild(name, true)
 		if part and part:IsA("BasePart") then
-			self._partIndex = index
 			return part
 		end
 	end
-	return self:_getRoot(character)
+	for _, item in ipairs(mob:GetDescendants()) do
+		if item:IsA("BasePart") then
+			return item
+		end
+	end
+	return self:_getRoot(mob)
 end
 
 function Hits:_log(message: string)
@@ -601,9 +589,8 @@ function Hits:_tick(): number
 
 	self._stepIndex = (self._stepIndex % #ATTACK_STEPS) + 1
 	local attack = ATTACK_STEPS[self._stepIndex]
-	local hitPart = self:_getHitPart(character)
-	if not hitPart then
-		self:_log("no encontre una parte del cuerpo para RegisterHit")
+	if not self:_getHitPart(mob) then
+		self:_log("no encontre una parte del mob para RegisterHit")
 		return 0.2
 	end
 
@@ -627,6 +614,11 @@ function Hits:_tick(): number
 		stillMob = self:_findNearestMob(character, root.Position)
 	end
 	if not stillMob then
+		return attack.cooldown - HIT_DELAY
+	end
+	local hitPart = self:_getHitPart(stillMob)
+	if not hitPart then
+		self:_log("no encontre una parte del mob para RegisterHit")
 		return attack.cooldown - HIT_DELAY
 	end
 
