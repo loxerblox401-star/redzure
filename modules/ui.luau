@@ -7,10 +7,13 @@
 	Contenido:
 		- Botón Noclip ON/OFF  -> movement:Toggle(state)
 		- Slider de velocidad  -> movement:SetWalkSpeed(16..250)
+		- Botón Hit Near ON/OFF -> hits:Toggle(state)
+		- Slider de rango      -> hits:SetRange(5..100)
+		- Slider de delay      -> hits:SetDelay(0.05..2)
 		- Botón X               -> UI:Destroy() y callback onClosed
 
 	Ciclo de vida (AGENTS.md):
-		Init(deps)      Crea la interfaz. deps.movement es obligatorio; deps.onClosed es opcional.
+		Init(deps)      Crea la interfaz. deps.movement es obligatorio; deps.hits y deps.onClosed son opcionales.
 		Toggle(state)   Muestra u oculta la ventana (nil = invertir).
 		Destroy()       Desconecta input/eventos y elimina el ScreenGui.
 ]]
@@ -85,6 +88,7 @@ function UI.Init(deps: any)
 
 	self._deps = deps
 	self._movement = deps.movement
+	self._hits = deps.hits
 	self._screenGui = nil
 	self._connections = {}
 	self._dragMoveConnection = nil
@@ -92,12 +96,18 @@ function UI.Init(deps: any)
 	self._dragOnChanged = nil
 	self._speed = DEFAULT_SPEED
 	self._noclip = false
+	self._hitNear = false
 	self._visible = true
 	self._destroyed = false
 
 	self:_build()
 	self:_refreshNoclipButton()
+	self:_refreshHitButton()
 	self:_applySpeed(self._speed)
+	if self._hits then
+		self._hits:SetRange(if self._rangeSlider then self._rangeSlider.value else 25)
+		self._hits:SetDelay(if self._delaySlider then self._delaySlider.value else 0.1)
+	end
 
 	return self
 end
@@ -137,10 +147,15 @@ function UI:Destroy()
 	local deps = self._deps
 	self._deps = nil
 	self._movement = nil
+	self._hits = nil
 	self._main = nil
 	self._titleBar = nil
 	self._toggleButton = nil
 	self._toggleStroke = nil
+	self._hitButton = nil
+	self._hitStroke = nil
+	self._rangeSlider = nil
+	self._delaySlider = nil
 	self._closeButton = nil
 	self._speedLabel = nil
 	self._sliderArea = nil
@@ -217,7 +232,7 @@ function UI:_build()
 	-- Ventana principal -----------------------------------------------------
 	local main = create("Frame", {
 		Name = "Window",
-		Size = UDim2.fromOffset(300, 204),
+		Size = UDim2.fromOffset(300, 304),
 		Position = UDim2.fromOffset(60, 60),
 		BackgroundColor3 = PALETTE.background,
 		BorderSizePixel = 0,
@@ -285,8 +300,8 @@ function UI:_build()
 	-- Botón Noclip ----------------------------------------------------------
 	local toggleButton = create("TextButton", {
 		Name = "NoclipToggle",
-		Size = UDim2.new(1, -28, 0, 34),
-		Position = UDim2.fromOffset(14, 52),
+		Size = UDim2.new(1, -28, 0, 32),
+		Position = UDim2.fromOffset(14, 50),
 		BackgroundColor3 = PALETTE.control,
 		BorderSizePixel = 0,
 		Text = "NOCLIP: OFF",
@@ -308,10 +323,10 @@ function UI:_build()
 	-- Cabecera de velocidad -------------------------------------------------
 	create("TextLabel", {
 		Name = "SpeedTitle",
-		Size = UDim2.fromOffset(140, 16),
-		Position = UDim2.fromOffset(14, 100),
+		Size = UDim2.fromOffset(180, 16),
+		Position = UDim2.fromOffset(14, 92),
 		BackgroundTransparency = 1,
-		Text = "VELOCIDAD",
+		Text = string.format("VELOCIDAD (%d-%d)", MIN_SPEED, MAX_SPEED),
 		TextColor3 = PALETTE.muted,
 		TextSize = 12,
 		Font = Enum.Font.GothamBold,
@@ -322,7 +337,7 @@ function UI:_build()
 		Name = "SpeedValue",
 		Size = UDim2.fromOffset(90, 20),
 		AnchorPoint = Vector2.new(1, 0),
-		Position = UDim2.new(1, -14, 0, 98),
+		Position = UDim2.new(1, -14, 0, 90),
 		BackgroundTransparency = 1,
 		Text = tostring(DEFAULT_SPEED),
 		TextColor3 = PALETTE.electric,
@@ -336,8 +351,8 @@ function UI:_build()
 	-- Slider de velocidad ---------------------------------------------------
 	local sliderArea = create("Frame", {
 		Name = "SpeedSlider",
-		Size = UDim2.new(1, -28, 0, 24),
-		Position = UDim2.fromOffset(14, 128),
+		Size = UDim2.new(1, -28, 0, 22),
+		Position = UDim2.fromOffset(14, 116),
 		BackgroundTransparency = 1,
 		Active = true,
 		Parent = main,
@@ -376,18 +391,62 @@ function UI:_build()
 	self._sliderFill = fill
 	self._sliderKnob = knob
 
-	-- Pie --------------------------------------------------------------------
-	create("TextLabel", {
-		Name = "RangeHint",
-		Size = UDim2.new(1, -28, 0, 14),
-		Position = UDim2.fromOffset(14, 168),
-		BackgroundTransparency = 1,
-		Text = string.format("Rango: %d - %d", MIN_SPEED, MAX_SPEED),
-		TextColor3 = PALETTE.muted,
-		TextSize = 11,
-		Font = Enum.Font.Gotham,
-		TextXAlignment = Enum.TextXAlignment.Left,
+	-- Botón Hit Near Mobs ---------------------------------------------------
+	local hitButton = create("TextButton", {
+		Name = "HitNearToggle",
+		Size = UDim2.new(1, -28, 0, 32),
+		Position = UDim2.fromOffset(14, 148),
+		BackgroundColor3 = PALETTE.control,
+		BorderSizePixel = 0,
+		Text = "HIT NEAR: OFF",
+		TextColor3 = PALETTE.text,
+		TextSize = 13,
+		Font = Enum.Font.GothamBold,
+		AutoButtonColor = false,
 		Parent = main,
+	})
+	create("UICorner", { CornerRadius = UDim.new(0, 6), Parent = hitButton })
+	local hitStroke = create("UIStroke", {
+		Color = PALETTE.electric,
+		Thickness = 1,
+		Parent = hitButton,
+	})
+	self._hitButton = hitButton
+	self._hitStroke = hitStroke
+
+	-- Sliders de Hit Near Mobs -----------------------------------------------
+	self._rangeSlider = self:_addSlider(main, {
+		name = "HitRange",
+		y = 190,
+		title = "RANGO DE GOLPE (STUDS)",
+		min = 5,
+		max = 100,
+		value = 25,
+		format = function(v: number): string
+			return string.format("%d studs", math.floor(v + 0.5))
+		end,
+		onChange = function(v: number)
+			if self._hits then
+				self._hits:SetRange(v)
+			end
+		end,
+	})
+
+	self._delaySlider = self:_addSlider(main, {
+		name = "HitDelay",
+		y = 244,
+		title = "DELAY MINIMO ENTRE GOLPES",
+		min = 0.05,
+		max = 2,
+		value = 0.1,
+		format = function(v: number): string
+			return string.format("%.2f s", v)
+		end,
+		onChange = function(v: number)
+			if self._hits then
+				self._hits:SetDelay(v)
+			end
+		end,
 	})
 
 	-- Eventos ----------------------------------------------------------------
@@ -397,6 +456,10 @@ function UI:_build()
 
 	self:_track(toggleButton.MouseButton1Click:Connect(function()
 		self:_onToggleClicked()
+	end))
+
+	self:_track(hitButton.MouseButton1Click:Connect(function()
+		self:_onHitClicked()
 	end))
 
 	-- Nota: el segundo argumento de GuiObject.InputBegan es un booleano
@@ -436,6 +499,158 @@ end
 -- ---------------------------------------------------------------------------
 -- Lógica de controles
 -- ---------------------------------------------------------------------------
+
+-- Crea una etiqueta de título/valor y un slider para `onChange`. Devuelve el slider
+-- con los campos: value, setValue(n) y updateFromX(x).
+function UI:_addSlider(parent: Instance, opts: any): any
+	local titleY = opts.y
+
+	create("TextLabel", {
+		Name = opts.name .. "Title",
+		Size = UDim2.fromOffset(200, 16),
+		Position = UDim2.fromOffset(14, titleY),
+		BackgroundTransparency = 1,
+		Text = opts.title,
+		TextColor3 = PALETTE.muted,
+		TextSize = 12,
+		Font = Enum.Font.GothamBold,
+		TextXAlignment = Enum.TextXAlignment.Left,
+		Parent = parent,
+	})
+	local valueLabel = create("TextLabel", {
+		Name = opts.name .. "Value",
+		Size = UDim2.fromOffset(110, 20),
+		AnchorPoint = Vector2.new(1, 0),
+		Position = UDim2.new(1, -14, 0, titleY - 2),
+		BackgroundTransparency = 1,
+		Text = "",
+		TextColor3 = PALETTE.electric,
+		TextSize = 15,
+		Font = Enum.Font.GothamBold,
+		TextXAlignment = Enum.TextXAlignment.Right,
+		Parent = parent,
+	})
+
+	local area = create("Frame", {
+		Name = opts.name .. "Slider",
+		Size = UDim2.new(1, -28, 0, 22),
+		Position = UDim2.fromOffset(14, titleY + 24),
+		BackgroundTransparency = 1,
+		Active = true,
+		Parent = parent,
+	})
+	local track = create("Frame", {
+		Name = "Track",
+		Size = UDim2.new(1, 0, 0, 6),
+		Position = UDim2.new(0, 0, 0.5, -3),
+		BackgroundColor3 = PALETTE.control,
+		BorderSizePixel = 0,
+		Parent = area,
+	})
+	create("UICorner", { CornerRadius = UDim.new(1, 0), Parent = track })
+	local fill = create("Frame", {
+		Name = "Fill",
+		Size = UDim2.fromScale(0, 1),
+		BackgroundColor3 = PALETTE.electric,
+		BorderSizePixel = 0,
+		Parent = track,
+	})
+	create("UICorner", { CornerRadius = UDim.new(1, 0), Parent = fill })
+	local knob = create("Frame", {
+		Name = "Knob",
+		Size = UDim2.fromOffset(16, 16),
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.new(0, 0, 0.5, 0),
+		BackgroundColor3 = PALETTE.text,
+		BorderSizePixel = 0,
+		Active = false,
+		Parent = area,
+	})
+	create("UICorner", { CornerRadius = UDim.new(1, 0), Parent = knob })
+	create("UIStroke", { Color = PALETTE.electric, Thickness = 2, Parent = knob })
+
+	local slider = {
+		area = area,
+		fill = fill,
+		knob = knob,
+		valueLabel = valueLabel,
+		min = opts.min,
+		max = opts.max,
+		value = opts.value,
+		format = opts.format,
+		onChange = opts.onChange,
+	}
+
+	function slider:setValue(raw: number)
+		local value = math.clamp(raw, self.min, self.max)
+		self.value = value
+		local ratio = (value - self.min) / (self.max - self.min)
+		self.fill.Size = UDim2.fromScale(ratio, 1)
+		self.knob.Position = UDim2.new(ratio, 0, 0.5, 0)
+		self.valueLabel.Text = self.format(value)
+	end
+
+	function slider:updateFromX(x: number)
+		local width = self.area.AbsoluteSize.X
+		if width <= 0 then
+			return
+		end
+		local ratio = math.clamp((x - self.area.AbsolutePosition.X) / width, 0, 1)
+		self:setValue(self.min + ratio * (self.max - self.min))
+		if self.onChange then
+			self.onChange(self.value)
+		end
+	end
+
+	self:_track(area.InputBegan:Connect(function(input)
+		if not isPointerDown(input) then
+			return
+		end
+		slider:updateFromX(input.Position.X)
+		self:_startPointerDrag(function(moveInput)
+			if isPointerMove(moveInput) then
+				slider:updateFromX(moveInput.Position.X)
+			end
+		end)
+	end))
+
+	slider:setValue(opts.value)
+	return slider
+end
+
+function UI:_refreshHitButton()
+	local button = self._hitButton
+	local stroke = self._hitStroke
+	if not button then
+		return
+	end
+
+	if self._hitNear then
+		button.Text = "HIT NEAR: ON"
+		button.BackgroundColor3 = PALETTE.crimson
+		if stroke then
+			stroke.Color = PALETTE.crimson
+		end
+	else
+		button.Text = "HIT NEAR: OFF"
+		button.BackgroundColor3 = PALETTE.control
+		if stroke then
+			stroke.Color = PALETTE.electric
+		end
+	end
+	button.TextColor3 = PALETTE.text
+end
+
+function UI:_onHitClicked()
+	if self._destroyed then
+		return
+	end
+	self._hitNear = not self._hitNear
+	if self._hits then
+		self._hits:Toggle(self._hitNear)
+	end
+	self:_refreshHitButton()
+end
 
 function UI:_refreshNoclipButton()
 	local button = self._toggleButton

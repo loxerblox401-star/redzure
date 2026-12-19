@@ -80,6 +80,7 @@ function Redzure.Init(deps: any)
 	self._started = false
 	self._auth = nil
 	self._movement = nil
+	self._hits = nil
 	self._ui = nil
 	self._lastError = nil
 
@@ -126,6 +127,13 @@ function Redzure:_startCore()
 		return
 	end
 
+	local Hits, hitsErr = self._loadRemoteModule("modules/hits.luau")
+	if not Hits then
+		self._lastError = "hits: " .. tostring(hitsErr)
+		warn("[Redzure] No se pudo cargar modules/hits.luau: " .. tostring(hitsErr))
+		return
+	end
+
 	local UIModule, uiErr = self._loadRemoteModule("modules/ui.luau")
 	if not UIModule then
 		self._lastError = "ui: " .. tostring(uiErr)
@@ -138,8 +146,12 @@ function Redzure:_startCore()
 	local movement = Movement.Init({ player = Players.LocalPlayer })
 	self._movement = movement
 
+	local hits = Hits.Init({ player = Players.LocalPlayer })
+	self._hits = hits
+
 	local ui = UIModule.Init({
 		movement = movement,
+		hits = hits,
 		getGuiParent = self._deps.getGuiParent,
 		onClosed = function()
 			self:Destroy()
@@ -166,13 +178,18 @@ function Redzure:Destroy()
 
 	local ui = self._ui
 	local movement = self._movement
+	local hits = self._hits
 	local auth = self._auth
 	self._ui = nil
 	self._movement = nil
+	self._hits = nil
 	self._auth = nil
 
 	if ui then
 		ui:Destroy()
+	end
+	if hits then
+		hits:Destroy()
 	end
 	if movement then
 		movement:Destroy()
