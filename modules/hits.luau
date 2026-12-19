@@ -1,10 +1,16 @@
 --[[
 	Redzure — modules/hits.luau
 
-	"Hit near mobs": golpea automaticamente al mob mas cercano dentro del rango.
-	En cada ciclo (separado por un delay minimo) el personaje mira al mob y
-	activa la herramienta equipada. Si no hay herramienta equipada, intenta
-	equipar la primera que encuentre en la mochila.
+	"Hit Near Mobs": golpea automaticamente al mob vivo mas cercano dentro del
+	rango usando los remotos reales del juego (estilo Blox Fruits):
+
+		ReplicatedStorage.Modules.Net["RE/RegisterAttack"]:FireServer(cooldown, paso)
+		ReplicatedStorage.Modules.Net["RE/RegisterHit"]:FireServer(parte, {}, nil, sesion)
+
+	La sesion de combate se obtiene de dos formas:
+		1) Calculandola con SendHitsToServer (como en scripts publicos de Blox Fruits).
+		2) Capturando un golpe real tuyo con hookmetamethod si (1) no esta disponible.
+		   Si no hay sesion todavia, simula un clic sobre el mob para provocar un golpe real.
 
 	Un "mob" es cualquier Model de workspace con Humanoid vivo que no sea un
 	personaje de jugador.
@@ -12,14 +18,16 @@
 	Ciclo de vida (AGENTS.md):
 		Init(deps)      deps.player es opcional.
 		Toggle(state)   Activa/desactiva (nil = invertir).
-		Destroy()       Detiene el bucle y libera referencias.
+		Destroy()       Detiene el bucle, quita el hook y libera referencias.
 
 	Métodos públicos:
-		SetRange(studs)   Rango de busqueda en studs (5..100).
-		SetDelay(seg)     Delay minimo entre golpes en segundos (0.05..2).
+		SetRange(studs)    Rango de busqueda en studs (5..100).
+		SetDelay(seg)      Delay minimo entre golpes en segundos (0.05..2).
+		RefreshSession()   Olvida la sesion guardada para recalcularla.
 ]]
 
 local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local MIN_RANGE = 5
 local MAX_RANGE = 100
@@ -29,8 +37,60 @@ local MIN_DELAY = 0.05
 local MAX_DELAY = 2
 local DEFAULT_DELAY = 0.1
 
+-- Pasos de combo observados en el cliente del juego.
+local ATTACK_STEPS = {
+	{ cooldown = 0.4, step = 1 },
+	{ cooldown = 0.4, step = 2 },
+	{ cooldown = 0.4, step = 3 },
+	{ cooldown = 0.9, step = 4 },
+}
+
+-- Partes del personaje que el cliente envia en RegisterHit.
+local BODY_PARTS = {
+	"RightUpperLeg",
+	"LeftLowerLeg",
+	"LeftHand",
+	"UpperTorso",
+	"LeftUpperArm",
+	"LeftUpperLeg",
+	"RightLowerLeg",
+	"RightUpperArm",
+	"RightLowerArm",
+	"LeftLowerArm",
+	"RightHand",
+	"LowerTorso",
+	"Torso",
+	"HumanoidRootPart",
+}
+
 local Hits = {}
 Hits.__index = Hits
+
+-- ---------------------------------------------------------------------------
+-- Utilidades de ejecutor
+-- ---------------------------------------------------------------------------
+
+local function readUpvalue(fn: any, index: number): (boolean, any)
+	if type(getupvalue) == "function" then
+		local ok, value = pcall(getupvalue, fn, index)
+		if ok then
+			return true, value
+		end
+	end
+	if type(debug) == "table" and type(debug.getupvalue) == "function" then
+		local ok, _, value = pcall(debug.getupvalue, fn, index)
+		if ok then
+			return true, value
+		end
+	end
+	if type(getupvalues) == "function" then
+		local ok, values = pcall(getupvalues, fn)
+		if ok and type(values) == "table" and values[index] ~= nil then
+			return true, values[index]
+		end
+	end
+	return false, nil
+end
 
 -- ---------------------------------------------------------------------------
 -- Ciclo de vida
@@ -48,17 +108,16 @@ function Hits.Init(deps: any)
 	self._thread = nil
 	self._lastLog = 0
 
-	return self
-end
+	self._registerAttack = nil
+	self._registerHit = nil
+	self._session = nil
+	self._hitPart = nil
+	self._stepIndex = 0
 
--- Imprime como máximo un mensaje cada 2 segundos para no llenar la consola.
-function Hits:_log(message: string)
-	local now = os.clock()
-	if now - self._lastLog < 2 then
-		return
-	end
-	self._lastLog = now
-	print("[Redzure/hits] " .. message)
+	self._namecallHooked = false
+	self._originalNamecall = nil
+
+	return self
 end
 
 -- state == nil invierte el estado actual.
@@ -80,6 +139,10 @@ function Hits:Toggle(state: any)
 	self._enabled = enabled
 
 	if enabled then
+		self:_resolveRemotes()
+		self._session = self:_computeSession()
+		self:_hookCapture()
+
 		self._thread = task.spawn(function()
 			while not self._destroyed and self._enabled do
 				local ok, err = pcall(function()
@@ -94,6 +157,7 @@ function Hits:Toggle(state: any)
 		end)
 	else
 		self._thread = nil
+		self:_unhookCapture()
 	end
 end
 
@@ -104,7 +168,10 @@ function Hits:Destroy()
 	self._destroyed = true
 	self._enabled = false
 	self._thread = nil
+	self:_unhookCapture()
 	self._player = nil
+	self._registerAttack = nil
+	self._registerHit = nil
 end
 
 -- ---------------------------------------------------------------------------
@@ -135,8 +202,132 @@ function Hits:SetDelay(delay: number): number
 	return self._delay
 end
 
+function Hits:RefreshSession()
+	self._session = nil
+end
+
 -- ---------------------------------------------------------------------------
--- Internos
+-- Remotos y sesion
+-- ---------------------------------------------------------------------------
+
+function Hits:_resolveRemotes(): boolean
+	if self._registerAttack and self._registerHit then
+		if self._registerAttack.Parent and self._registerHit.Parent then
+			return true
+		end
+	end
+	self._registerAttack = nil
+	self._registerHit = nil
+
+	local modules = ReplicatedStorage:FindFirstChild("Modules")
+	local net = modules and modules:FindFirstChild("Net")
+	if net then
+		self._registerAttack = net:FindFirstChild("RE/RegisterAttack")
+		self._registerHit = net:FindFirstChild("RE/RegisterHit")
+	end
+
+	if not (self._registerAttack and self._registerHit) then
+		for _, item in ipairs(ReplicatedStorage:GetDescendants()) do
+			if item:IsA("RemoteEvent") then
+				if item.Name == "RE/RegisterAttack" then
+					self._registerAttack = item
+				elseif item.Name == "RE/RegisterHit" then
+					self._registerHit = item
+				end
+			end
+		end
+	end
+
+	return self._registerAttack ~= nil and self._registerHit ~= nil
+end
+
+-- Intenta calcular la sesion de combate a partir de SendHitsToServer.
+function Hits:_computeSession(): string?
+	local player = self._player
+	if not player then
+		return nil
+	end
+	if type(getrenv) ~= "function" then
+		return nil
+	end
+
+	local ok, session = pcall(function()
+		local env = getrenv()
+		local sendHits = env and env._G and env._G.SendHitsToServer
+		if type(sendHits) ~= "function" then
+			return nil
+		end
+		local found, combatThread = readUpvalue(sendHits, 1)
+		if not found or combatThread == nil then
+			return nil
+		end
+		local userIdSlice = tostring(player.UserId):sub(2, 4)
+		local memorySlice = tostring(combatThread):sub(11, 15)
+		if #userIdSlice == 0 or #memorySlice == 0 then
+			return nil
+		end
+		return userIdSlice .. memorySlice
+	end)
+
+	if ok and type(session) == "string" and #session >= 4 then
+		return session
+	end
+	return nil
+end
+
+-- Observa los golpes reales del jugador para copiar la sesion y la parte usada.
+function Hits:_hookCapture()
+	if self._namecallHooked then
+		return
+	end
+	if type(hookmetamethod) ~= "function" or type(getnamecallmethod) ~= "function" then
+		return
+	end
+
+	local hits = self
+	local original
+	local ok, result = pcall(function()
+		original = hookmetamethod(game, "__namecall", function(target, ...)
+			if hits._enabled and getnamecallmethod() == "FireServer" and target == hits._registerHit then
+				local okArgs, part, _, _, session = pcall(function(...)
+					return ...
+				end, ...)
+				if okArgs then
+					if type(session) == "string" and #session >= 4 then
+						hits._session = session
+					end
+					if typeof(part) == "Instance" and part:IsA("BasePart") then
+						hits._hitPart = part
+					end
+				end
+			end
+			return original(target, ...)
+		end)
+	end)
+
+	if ok and type(original) == "function" then
+		self._originalNamecall = original
+		self._namecallHooked = true
+	else
+		self._originalNamecall = nil
+		self._namecallHooked = false
+	end
+end
+
+function Hits:_unhookCapture()
+	if not self._namecallHooked or not self._originalNamecall then
+		return
+	end
+	self._namecallHooked = false
+	local original = self._originalNamecall
+	self._originalNamecall = nil
+	pcall(function()
+		hookmetamethod(game, "__namecall", original)
+	end)
+end
+
+-- ---------------------------------------------------------------------------
+-- Detección de mobs
 -- ---------------------------------------------------------------------------
 
 function Hits:_getCharacter(): Model?
@@ -157,7 +348,7 @@ function Hits:_getRoot(character: Model?): BasePart?
 		or character.PrimaryPart
 end
 
--- Recolecta Models con Humanoid dentro de workspace (hasta 3 niveles).
+-- Recolecta Models con Humanoid dentro de workspace (hasta 3 niveles de carpetas).
 local function collectMobs(container: Instance, depth: number, out: { Model })
 	for _, child in ipairs(container:GetChildren()) do
 		if child:IsA("Model") then
@@ -200,6 +391,10 @@ function Hits:_findNearestMob(character: Model, position: Vector3): (Model?, Hum
 	return bestModel, bestHumanoid
 end
 
+-- ---------------------------------------------------------------------------
+-- Ataque
+-- ---------------------------------------------------------------------------
+
 function Hits:_getEquippedTool(character: Model): Tool?
 	return character:FindFirstChildOfClass("Tool")
 end
@@ -222,8 +417,30 @@ function Hits:_equipTool(character: Model, humanoid: Humanoid): Tool?
 	return nil
 end
 
+function Hits:_getHitPart(character: Model): BasePart?
+	local captured = self._hitPart
+	if captured and captured:IsDescendantOf(character) then
+		return captured
+	end
+	for _, partName in ipairs(BODY_PARTS) do
+		local part = character:FindFirstChild(partName)
+		if part and part:IsA("BasePart") then
+			return part
+		end
+	end
+	return self:_getRoot(character)
+end
+
+function Hits:_log(message: string)
+	local now = os.clock()
+	if now - self._lastLog < 2 then
+		return
+	end
+	self._lastLog = now
+	print("[Redzure/hits] " .. message)
+end
+
 -- Simula un clic izquierdo del mouse en la posición del mob en pantalla.
--- Sirve para juegos que escuchan MouseButton1 o usan mouse.Hit, no solo tools.
 function Hits:_clickAt(mobRoot: BasePart)
 	local camera = workspace.CurrentCamera
 	if not camera then
@@ -253,6 +470,11 @@ function Hits:_tick()
 		return
 	end
 
+	if not self:_resolveRemotes() then
+		self:_log("no encontre RE/RegisterAttack y RE/RegisterHit")
+		return
+	end
+
 	local mob, humanoid = self:_findNearestMob(character, root.Position)
 	if not mob or not humanoid then
 		self:_log(string.format("sin mobs en rango (%d studs)", math.floor(self._range + 0.5)))
@@ -275,24 +497,57 @@ function Hits:_tick()
 		end
 	end
 
-	local ownHumanoid = character:FindFirstChildOfClass("Humanoid")
-	local tool = self:_getEquippedTool(character)
-	if not tool and ownHumanoid then
-		tool = self:_equipTool(character, ownHumanoid)
+	local session = self._session
+	if not session then
+		session = self:_computeSession()
+		if session then
+			self._session = session
+		end
 	end
 
-	if tool then
-		self:_log(string.format("golpeando a %s con %s", mob.Name, tool.Name))
-		pcall(function()
-			tool:Activate()
-		end)
-	else
-		self:_log(string.format("mob %s cerca, pero sin herramienta equipada", mob.Name))
+	if not session then
+		-- Sin sesion todavia: provoca un golpe real (clic) que sera capturado.
+		local ownHumanoid = character:FindFirstChildOfClass("Humanoid")
+		local tool = self:_getEquippedTool(character)
+		if not tool and ownHumanoid then
+			tool = self:_equipTool(character, ownHumanoid)
+		end
+		if tool then
+			pcall(function()
+				tool:Activate()
+			end)
+		end
+		if mobRoot then
+			self:_clickAt(mobRoot)
+		end
+		self:_log("sesion no disponible aun: golpea una vez al aire para capturarla")
+		return
 	end
 
-	if mobRoot then
-		self:_clickAt(mobRoot)
+	self._stepIndex = (self._stepIndex % #ATTACK_STEPS) + 1
+	local attack = ATTACK_STEPS[self._stepIndex]
+	local hitPart = self:_getHitPart(character)
+	if not hitPart then
+		self:_log("no encontre una parte del cuerpo para RegisterHit")
+		return
 	end
+
+	local okAttack, errAttack = pcall(function()
+		self._registerAttack:FireServer(attack.cooldown, attack.step)
+	end)
+	if not okAttack then
+		self:_log("RegisterAttack fallo: " .. tostring(errAttack))
+		return
+	end
+
+	if self._destroyed or not self._enabled then
+		return
+	end
+
+	self:_log(string.format("golpeando a %s (paso %d)", mob.Name, attack.step))
+	pcall(function()
+		self._registerHit:FireServer(hitPart, {}, nil, session)
+	end)
 end
 
 return Hits
