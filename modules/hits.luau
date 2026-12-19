@@ -113,6 +113,7 @@ function Hits.Init(deps: any)
 	self._session = nil
 	self._hitPart = nil
 	self._stepIndex = 0
+	self._partIndex = 0
 
 	self._namecallHooked = false
 	self._originalNamecall = nil
@@ -145,13 +146,16 @@ function Hits:Toggle(state: any)
 
 		self._thread = task.spawn(function()
 			while not self._destroyed and self._enabled do
-				local ok, err = pcall(function()
-					self:_tick()
+				local waitTime = self._delay
+				local ok, result = pcall(function()
+					return self:_tick()
 				end)
 				if not ok then
-					warn("[Redzure/hits] " .. tostring(err))
+					warn("[Redzure/hits] " .. tostring(result))
+				elseif type(result) == "number" and result > 0 then
+					waitTime = result
 				end
-				task.wait(self._delay)
+				task.wait(math.max(waitTime, 0.05))
 			end
 			self._thread = nil
 		end)
@@ -417,14 +421,17 @@ function Hits:_equipTool(character: Model, humanoid: Humanoid): Tool?
 	return nil
 end
 
+-- Devuelve una parte del personaje, rotando por la lista como hace el cliente real.
 function Hits:_getHitPart(character: Model): BasePart?
 	local captured = self._hitPart
 	if captured and captured:IsDescendantOf(character) then
 		return captured
 	end
-	for _, partName in ipairs(BODY_PARTS) do
-		local part = character:FindFirstChild(partName)
+	for offset = 0, #BODY_PARTS - 1 do
+		local index = ((self._partIndex + offset) % #BODY_PARTS) + 1
+		local part = character:FindFirstChild(BODY_PARTS[index])
 		if part and part:IsA("BasePart") then
+			self._partIndex = index
 			return part
 		end
 	end
@@ -458,30 +465,34 @@ function Hits:_clickAt(mobRoot: BasePart)
 	end)
 end
 
-function Hits:_tick()
+-- Tiempo entre RegisterAttack y RegisterHit, igual que el cliente real.
+local HIT_DELAY = 0.14
+
+-- Un ciclo de ataque. Devuelve cuantos segundos esperar antes del siguiente.
+function Hits:_tick(): number
 	local character = self:_getCharacter()
 	if not character then
 		self:_log("sin personaje")
-		return
+		return 0.15
 	end
 	local root = self:_getRoot(character)
 	if not root then
 		self:_log("personaje sin HumanoidRootPart")
-		return
+		return 0.15
 	end
 
 	if not self:_resolveRemotes() then
 		self:_log("no encontre RE/RegisterAttack y RE/RegisterHit")
-		return
+		return 0.15
 	end
 
 	local mob, humanoid = self:_findNearestMob(character, root.Position)
 	if not mob or not humanoid then
 		self:_log(string.format("sin mobs en rango (%d studs)", math.floor(self._range + 0.5)))
-		return
+		return 0.15
 	end
 	if self._destroyed or not self._enabled then
-		return
+		return 0
 	end
 
 	-- Mira al mob en horizontal para que los golpes direccionales acierten.
@@ -521,7 +532,7 @@ function Hits:_tick()
 			self:_clickAt(mobRoot)
 		end
 		self:_log("sesion no disponible aun: golpea una vez al aire para capturarla")
-		return
+		return self._delay
 	end
 
 	self._stepIndex = (self._stepIndex % #ATTACK_STEPS) + 1
@@ -529,7 +540,7 @@ function Hits:_tick()
 	local hitPart = self:_getHitPart(character)
 	if not hitPart then
 		self:_log("no encontre una parte del cuerpo para RegisterHit")
-		return
+		return 0.2
 	end
 
 	local okAttack, errAttack = pcall(function()
@@ -537,17 +548,34 @@ function Hits:_tick()
 	end)
 	if not okAttack then
 		self:_log("RegisterAttack fallo: " .. tostring(errAttack))
-		return
+		return 0.2
 	end
 
+	-- El cliente real envia RegisterHit un momento despues del ataque.
+	task.wait(HIT_DELAY)
 	if self._destroyed or not self._enabled then
-		return
+		return 0
 	end
 
-	self:_log(string.format("golpeando a %s (paso %d)", mob.Name, attack.step))
-	pcall(function()
+	-- Vuelve a comprobar que siga habiendo un mob en rango antes de golpear.
+	local stillMob = mob
+	if mob.Parent == nil then
+		stillMob = self:_findNearestMob(character, root.Position)
+	end
+	if not stillMob then
+		return attack.cooldown - HIT_DELAY
+	end
+
+	self:_log(string.format("golpeando a %s (paso %d)", stillMob.Name, attack.step))
+	local okHit, errHit = pcall(function()
 		self._registerHit:FireServer(hitPart, {}, nil, session)
 	end)
+	if not okHit then
+		self:_log("RegisterHit fallo: " .. tostring(errHit))
+	end
+
+	-- Respeta el cooldown del ataque (0.4 s en los pasos 1-3, 0.9 s en el 4).
+	return math.max(self._delay, attack.cooldown - HIT_DELAY)
 end
 
 return Hits
