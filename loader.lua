@@ -11,11 +11,24 @@
 
 local HttpService = game:GetService("HttpService")
 local Players = game:GetService("Players")
+local UserInputService = game:GetService("UserInputService")
 
 -- Configuración -------------------------------------------------------------
 local REPO_BASE_URL = "https://raw.githubusercontent.com/loxerblox401-star/redzure"
 local REPO_REF = "main" -- rama, etiqueta o commit (ej. "ef25aa0") a descargar
 local BYPASS_AUTH = true -- true = omite la validación de Work.ink (pruebas locales)
+local KILL_KEY = Enum.KeyCode.RightControl -- tecla para cerrar Redzure sin rejoin
+
+-- Estado global -------------------------------------------------------------
+-- getgenv() existe en ejecutores; en otros entornos se usa _G.
+local function getGlobalEnv(): any
+	local ok, env = pcall(getgenv)
+	if ok and type(env) == "table" then
+		return env
+	end
+	return _G
+end
+local GLOBAL_ENV = getGlobalEnv()
 
 -- Adaptadores del entorno ---------------------------------------------------
 
@@ -163,6 +176,14 @@ end
 
 -- Inicio ---------------------------------------------------------------------
 
+-- Si ya había una instancia (por ejemplo, al re-ejecutar el cargador), se destruye
+-- primero para no dejar ventanas ni conexiones duplicadas.
+local previous = GLOBAL_ENV.Redzure
+if type(previous) == "table" and type(previous.Destroy) == "function" then
+	pcall(previous.Destroy, previous)
+end
+GLOBAL_ENV.Redzure = nil
+
 local deps = {
 	httpGet = httpGet,
 	readFile = readFile,
@@ -179,4 +200,25 @@ if not Redzure then
 end
 
 local app = Redzure.Init(deps)
+GLOBAL_ENV.Redzure = app
+
+-- Tecla de cierre: destruye UI, movimiento y auth sin salir de la partida.
+local killConnection = UserInputService.InputBegan:Connect(function(input, gameProcessed)
+	if gameProcessed then
+		return
+	end
+	if input.KeyCode ~= KILL_KEY then
+		return
+	end
+	if killConnection then
+		killConnection:Disconnect()
+		killConnection = nil
+	end
+	if type(app) == "table" and type(app.Destroy) == "function" then
+		app:Destroy()
+	end
+	GLOBAL_ENV.Redzure = nil
+end)
+
+print("[Redzure] Listo. Cierra con " .. KILL_KEY.Name .. " o con el boton X.")
 return app
