@@ -143,6 +143,7 @@ function Hits:Toggle(state: any)
 		self:_resolveRemotes()
 		self._session = self:_computeSession()
 		self:_hookCapture()
+		self:_log("activado: RegisterHit usa parte del mob")
 
 		self._thread = task.spawn(function()
 			while not self._destroyed and self._enabled do
@@ -622,7 +623,7 @@ function Hits:_tick(): number
 		return attack.cooldown - HIT_DELAY
 	end
 
-	self:_log(string.format("golpeando a %s (paso %d)", stillMob.Name, attack.step))
+	self:_log(string.format("golpeando a %s (paso %d, parte %s)", stillMob.Name, attack.step, hitPart.Name))
 	local okHit, errHit = pcall(function()
 		self._registerHit:FireServer(hitPart, {}, nil, session)
 	end)
