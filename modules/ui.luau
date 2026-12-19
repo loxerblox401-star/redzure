@@ -92,6 +92,7 @@ function UI.Init(deps: any)
 	self._movement = deps.movement
 	self._hits = deps.hits
 	self._logger = deps.logger
+	self._travel = deps.travel
 	self._recording = false
 	self._screenGui = nil
 	self._connections = {}
@@ -104,6 +105,24 @@ function UI.Init(deps: any)
 	self._visible = true
 	self._destroyed = false
 
+	-- Panel TRAVEL
+	self._travelWindow = nil
+	self._travelVisible = false
+	self._travelSeaButtons = nil
+	self._homeSelector = nil
+	self._destSelector = nil
+	self._methodSelector = nil
+	self._ripButton = nil
+	self._ripStroke = nil
+	self._tyrantButton = nil
+	self._tyrantStroke = nil
+	self._travelWalkSlider = nil
+	self._travelBoatSlider = nil
+	self._travelStatusLabel = nil
+	self._travelGoButton = nil
+	self._travelGoStroke = nil
+	self._travelButton = nil
+
 	self:_build()
 	self:_refreshNoclipButton()
 	self:_refreshHitButton()
@@ -111,6 +130,12 @@ function UI.Init(deps: any)
 	if self._hits then
 		self._hits:SetRange(if self._rangeSlider then self._rangeSlider.value else 25)
 		self._hits:SetDelay(if self._delaySlider then self._delaySlider.value else 0.1)
+	end
+	if self._travel then
+		self._travel:SetStatusListener(function(text: string)
+			self:_onTravelStatus(text)
+		end)
+		self:_refreshTravelControls()
 	end
 
 	return self
@@ -153,6 +178,21 @@ function UI:Destroy()
 	self._movement = nil
 	self._hits = nil
 	self._logger = nil
+	self._travel = nil
+	self._travelWindow = nil
+	self._travelSeaButtons = nil
+	self._homeSelector = nil
+	self._destSelector = nil
+	self._methodSelector = nil
+	self._ripButton = nil
+	self._ripStroke = nil
+	self._tyrantButton = nil
+	self._tyrantStroke = nil
+	self._travelWalkSlider = nil
+	self._travelBoatSlider = nil
+	self._travelStatusLabel = nil
+	self._travelGoButton = nil
+	self._travelGoStroke = nil
 	self._recordButton = nil
 	self._recordStroke = nil
 	self._copyButton = nil
@@ -240,7 +280,7 @@ function UI:_build()
 	-- Ventana principal -----------------------------------------------------
 	local main = create("Frame", {
 		Name = "Window",
-		Size = UDim2.fromOffset(300, 340),
+		Size = UDim2.fromOffset(300, 372),
 		Position = UDim2.fromOffset(60, 60),
 		BackgroundColor3 = PALETTE.background,
 		BorderSizePixel = 0,
@@ -501,7 +541,34 @@ function UI:_build()
 	})
 	self._copyButton = copyButton
 
+	-- Boton TRAVEL ----------------------------------------------------------
+	local travelButton = create("TextButton", {
+		Name = "TravelOpen",
+		Size = UDim2.new(1, -28, 0, 30),
+		Position = UDim2.fromOffset(14, 332),
+		BackgroundColor3 = PALETTE.control,
+		BorderSizePixel = 0,
+		Text = "TRAVEL",
+		TextColor3 = PALETTE.text,
+		TextSize = 12,
+		Font = Enum.Font.GothamBold,
+		AutoButtonColor = false,
+		Parent = main,
+	})
+	create("UICorner", { CornerRadius = UDim.new(0, 6), Parent = travelButton })
+	create("UIStroke", {
+		Color = PALETTE.electric,
+		Thickness = 1,
+		Parent = travelButton,
+	})
+	self._travelButton = travelButton
+
+	self:_buildTravel(screenGui)
+
 	-- Eventos ----------------------------------------------------------------
+	self:_track(travelButton.MouseButton1Click:Connect(function()
+		self:_onTravelButtonClicked()
+	end))
 	self:_track(recordButton.MouseButton1Click:Connect(function()
 		self:_onRecordClicked()
 	end))
@@ -857,18 +924,22 @@ end
 -- ---------------------------------------------------------------------------
 
 function UI:_startWindowDrag(pointerStart: Vector2)
-	local main = self._main
-	if not main then
+	self:_startFrameDrag(self._main, pointerStart)
+end
+
+-- Arrastre generico de una ventana (ventana principal o panel TRAVEL).
+function UI:_startFrameDrag(frame: any, pointerStart: Vector2)
+	if not frame then
 		return
 	end
 
-	local offset = main.AbsolutePosition - pointerStart
+	local offset = frame.AbsolutePosition - pointerStart
 	self:_startPointerDrag(function(moveInput)
-		if not self._main then
+		if not frame or not frame.Parent then
 			return
 		end
 		if isPointerMove(moveInput) then
-			main.Position = UDim2.fromOffset(moveInput.Position.X + offset.X, moveInput.Position.Y + offset.Y)
+			frame.Position = UDim2.fromOffset(moveInput.Position.X + offset.X, moveInput.Position.Y + offset.Y)
 		end
 	end)
 end
@@ -908,6 +979,573 @@ function UI:_stopPointerDrag()
 	disconnect(self._dragEndConnection)
 	self._dragEndConnection = nil
 	self._dragOnChanged = nil
+end
+
+-- ---------------------------------------------------------------------------
+-- Panel TRAVEL
+-- ---------------------------------------------------------------------------
+
+local TRAVEL_METHOD_LABELS = {
+	auto = "AUTOMATICO",
+	walk = "SIN BARCO",
+	boat = "BARCO",
+	home = "HOME",
+	portal = "PORTALES",
+}
+
+-- Boton simple de ancho completo con texto.
+function UI:_addSimpleButton(parent: Instance, opts: any): (any, any)
+	local button = create("TextButton", {
+		Name = opts.name,
+		Size = UDim2.new(1, -28, 0, opts.height or 28),
+		Position = UDim2.fromOffset(14, opts.y),
+		BackgroundColor3 = PALETTE.control,
+		BorderSizePixel = 0,
+		Text = opts.text or "",
+		TextColor3 = PALETTE.text,
+		TextSize = opts.textSize or 12,
+		Font = Enum.Font.GothamBold,
+		AutoButtonColor = false,
+		Parent = parent,
+	})
+	create("UICorner", { CornerRadius = UDim.new(0, 6), Parent = button })
+	local stroke = create("UIStroke", { Color = PALETTE.electric, Thickness = 1, Parent = button })
+	if opts.onClick then
+		self:_track(button.MouseButton1Click:Connect(opts.onClick))
+	end
+	return button, stroke
+end
+
+-- Selector con flechas < etiqueta >; las flechas y la etiqueta avanzan en ciclo.
+function UI:_addSelector(parent: Instance, opts: any): any
+	local leftButton = create("TextButton", {
+		Name = opts.name .. "Prev",
+		Size = UDim2.fromOffset(28, 28),
+		Position = UDim2.fromOffset(14, opts.y),
+		BackgroundColor3 = PALETTE.control,
+		BorderSizePixel = 0,
+		Text = "<",
+		TextColor3 = PALETTE.electric,
+		TextSize = 15,
+		Font = Enum.Font.GothamBold,
+		AutoButtonColor = false,
+		Parent = parent,
+	})
+	create("UICorner", { CornerRadius = UDim.new(0, 6), Parent = leftButton })
+
+	local label = create("TextButton", {
+		Name = opts.name .. "Label",
+		Size = UDim2.new(1, -76, 0, 28),
+		Position = UDim2.fromOffset(46, opts.y),
+		BackgroundColor3 = PALETTE.control,
+		BorderSizePixel = 0,
+		Text = "",
+		TextColor3 = PALETTE.text,
+		TextSize = 12,
+		Font = Enum.Font.GothamBold,
+		AutoButtonColor = false,
+		Parent = parent,
+	})
+	create("UICorner", { CornerRadius = UDim.new(0, 6), Parent = label })
+	create("UIStroke", { Color = PALETTE.electric, Thickness = 1, Parent = label })
+
+	local rightButton = create("TextButton", {
+		Name = opts.name .. "Next",
+		Size = UDim2.fromOffset(28, 28),
+		Position = UDim2.new(1, -42, 0, opts.y),
+		BackgroundColor3 = PALETTE.control,
+		BorderSizePixel = 0,
+		Text = ">",
+		TextColor3 = PALETTE.electric,
+		TextSize = 15,
+		Font = Enum.Font.GothamBold,
+		AutoButtonColor = false,
+		Parent = parent,
+	})
+	create("UICorner", { CornerRadius = UDim.new(0, 6), Parent = rightButton })
+
+	local selector = {
+		values = opts.values or {},
+		index = opts.index or 1,
+		format = opts.format,
+		onChange = opts.onChange,
+		label = label,
+	}
+
+	function selector:refresh()
+		local value = self.values[self.index]
+		if self.format then
+			self.label.Text = self.format(value)
+		else
+			self.label.Text = tostring(value or "")
+		end
+	end
+
+	function selector:setIndex(index: number, fire: boolean?)
+		if #self.values == 0 then
+			return
+		end
+		self.index = ((index - 1) % #self.values) + 1
+		self:refresh()
+		if fire ~= false and self.onChange then
+			self.onChange(self.values[self.index], self.index)
+		end
+	end
+
+	function selector:setValues(values: { any }, index: number?)
+		self.values = values or {}
+		self.index = math.clamp(index or 1, 1, math.max(#self.values, 1))
+		self:refresh()
+	end
+
+	self:_track(leftButton.MouseButton1Click:Connect(function()
+		selector:setIndex(selector.index - 1)
+	end))
+	self:_track(rightButton.MouseButton1Click:Connect(function()
+		selector:setIndex(selector.index + 1)
+	end))
+	self:_track(label.MouseButton1Click:Connect(function()
+		selector:setIndex(selector.index + 1)
+	end))
+
+	selector:refresh()
+	return selector
+end
+
+function UI:_buildTravel(parent: Instance)
+	local frame = create("Frame", {
+		Name = "TravelWindow",
+		Size = UDim2.fromOffset(300, 456),
+		Position = UDim2.fromOffset(380, 60),
+		BackgroundColor3 = PALETTE.background,
+		BorderSizePixel = 0,
+		ClipsDescendants = true,
+		Active = true,
+		Visible = false,
+	})
+	create("UICorner", { CornerRadius = UDim.new(0, 10), Parent = frame })
+	create("UIStroke", {
+		Color = PALETTE.electric,
+		Thickness = 1.5,
+		Transparency = 0.35,
+		Parent = frame,
+	})
+	frame.Parent = parent
+	self._travelWindow = frame
+
+	-- Barra de titulo (zona de arrastre) ------------------------------------
+	local titleBar = create("Frame", {
+		Name = "TitleBar",
+		Size = UDim2.new(1, 0, 0, 38),
+		Position = UDim2.fromOffset(0, 0),
+		BackgroundColor3 = PALETTE.surface,
+		BorderSizePixel = 0,
+		Active = true,
+		Parent = frame,
+	})
+	create("TextLabel", {
+		Name = "Title",
+		Size = UDim2.new(1, -60, 1, 0),
+		Position = UDim2.fromOffset(14, 0),
+		BackgroundTransparency = 1,
+		Text = "REDZURE — TRAVEL",
+		TextColor3 = PALETTE.electric,
+		TextSize = 14,
+		Font = Enum.Font.GothamBold,
+		TextXAlignment = Enum.TextXAlignment.Left,
+		Parent = titleBar,
+	})
+	create("Frame", {
+		Name = "Divider",
+		Size = UDim2.new(1, 0, 0, 1),
+		Position = UDim2.new(0, 0, 1, -1),
+		BackgroundColor3 = PALETTE.electric,
+		BackgroundTransparency = 0.5,
+		BorderSizePixel = 0,
+		Parent = titleBar,
+	})
+	local closeButton = create("TextButton", {
+		Name = "CloseButton",
+		Size = UDim2.fromOffset(30, 30),
+		AnchorPoint = Vector2.new(1, 0.5),
+		Position = UDim2.new(1, -6, 0.5, 0),
+		BackgroundTransparency = 1,
+		Text = "X",
+		TextColor3 = PALETTE.muted,
+		TextSize = 16,
+		Font = Enum.Font.GothamBold,
+		AutoButtonColor = false,
+		Parent = titleBar,
+	})
+	self:_track(titleBar.InputBegan:Connect(function(input)
+		if not isPointerDown(input) then
+			return
+		end
+		self:_startFrameDrag(frame, input.Position)
+	end))
+	self:_track(closeButton.MouseButton1Click:Connect(function()
+		self:_setTravelVisible(false)
+	end))
+
+	-- Mar (SEA 1 / SEA 2 / SEA 3) -------------------------------------------
+	self._travelSeaButtons = {}
+	for i = 1, 3 do
+		local button = create("TextButton", {
+			Name = "TravelSea" .. i,
+			Size = UDim2.fromOffset(84, 26),
+			Position = UDim2.fromOffset(14 + (i - 1) * 94, 46),
+			BackgroundColor3 = PALETTE.control,
+			BorderSizePixel = 0,
+			Text = "SEA " .. i,
+			TextColor3 = PALETTE.text,
+			TextSize = 12,
+			Font = Enum.Font.GothamBold,
+			AutoButtonColor = false,
+			Parent = frame,
+		})
+		create("UICorner", { CornerRadius = UDim.new(0, 6), Parent = button })
+		local stroke = create("UIStroke", { Color = PALETTE.electric, Thickness = 1, Parent = button })
+		self._travelSeaButtons[i] = { button = button, stroke = stroke }
+		self:_track(button.MouseButton1Click:Connect(function()
+			self:_onTravelSeaChanged(i)
+		end))
+	end
+
+	-- Preguntas: HOME, destino y metodo -------------------------------------
+	self._homeSelector = self:_addSelector(frame, {
+		name = "TravelHome",
+		y = 82,
+		values = { "__none__" },
+		index = 1,
+		format = function(value: string): string
+			if value == "__none__" then
+				return "HOME: NINGUNO"
+			end
+			return "HOME: " .. self:_travelIslandName(value)
+		end,
+		onChange = function(value: string)
+			if self._travel then
+				self._travel:SetHomePoint(value)
+			end
+			self:_refreshTravelPreview()
+		end,
+	})
+
+	self._destSelector = self:_addSelector(frame, {
+		name = "TravelDest",
+		y = 116,
+		values = {},
+		index = 1,
+		format = function(value: string): string
+			return "DESTINO: " .. self:_travelIslandName(value)
+		end,
+		onChange = function(value: string)
+			if self._travel then
+				self._travel:SetDestination(value)
+			end
+			self:_refreshTravelPreview()
+		end,
+	})
+
+	self._methodSelector = self:_addSelector(frame, {
+		name = "TravelMethod",
+		y = 150,
+		values = { "auto", "walk", "boat", "home", "portal" },
+		index = 1,
+		format = function(value: string): string
+			return "METODO: " .. (TRAVEL_METHOD_LABELS[value] or tostring(value))
+		end,
+		onChange = function(value: string)
+			if self._travel then
+				self._travel:SetMethod(value)
+			end
+			self:_refreshTravelPreview()
+		end,
+	})
+
+	-- Portales: Rip Indra y Tyrant -----------------------------------------
+	self._ripButton, self._ripStroke = self:_addSimpleButton(frame, {
+		name = "TravelRipIndra",
+		y = 186,
+		text = "RIP INDRA (HIDRA/MANSION): NO",
+		textSize = 11,
+		onClick = function()
+			if self._travel then
+				self._travel:SetRipIndra(not self._travel:GetRipIndra())
+			end
+			self:_refreshTravelToggles()
+			self:_refreshTravelPreview()
+		end,
+	})
+
+	self._tyrantButton, self._tyrantStroke = self:_addSimpleButton(frame, {
+		name = "TravelTyrant",
+		y = 220,
+		text = "TYRANT (PORTAL A TIKI): NO",
+		textSize = 11,
+		onClick = function()
+			if self._travel then
+				self._travel:SetTyrant(not self._travel:GetTyrant())
+			end
+			self:_refreshTravelToggles()
+			self:_refreshTravelPreview()
+		end,
+	})
+
+	-- Sliders de velocidad --------------------------------------------------
+	local initialWalk = if self._travel then self._travel:GetWalkSpeed() else 200
+	self._travelWalkSlider = self:_addSlider(frame, {
+		name = "TravelWalkSpeed",
+		y = 258,
+		title = "VELOCIDAD SIN BARCO (STUDS/S)",
+		min = 100,
+		max = 500,
+		value = initialWalk,
+		format = function(v: number): string
+			return string.format("%d studs/s", math.floor(v + 0.5))
+		end,
+		onChange = function(v: number)
+			if self._travel then
+				self._travel:SetWalkSpeed(v)
+			end
+			self:_refreshTravelPreview()
+		end,
+	})
+
+	local initialBoat = if self._travel then self._travel:GetBoatSpeed() else 350
+	self._travelBoatSlider = self:_addSlider(frame, {
+		name = "TravelBoatSpeed",
+		y = 312,
+		title = "VELOCIDAD EN BARCO (STUDS/S)",
+		min = 100,
+		max = 500,
+		value = initialBoat,
+		format = function(v: number): string
+			return string.format("%d studs/s", math.floor(v + 0.5))
+		end,
+		onChange = function(v: number)
+			if self._travel then
+				self._travel:SetBoatSpeed(v)
+			end
+			self:_refreshTravelPreview()
+		end,
+	})
+
+	-- Estado / vista previa de la ruta -------------------------------------
+	self._travelStatusLabel = create("TextLabel", {
+		Name = "TravelStatus",
+		Size = UDim2.new(1, -28, 0, 34),
+		Position = UDim2.fromOffset(14, 366),
+		BackgroundTransparency = 1,
+		Text = "",
+		TextColor3 = PALETTE.muted,
+		TextSize = 11,
+		Font = Enum.Font.Gotham,
+		TextWrapped = true,
+		TextXAlignment = Enum.TextXAlignment.Left,
+		TextYAlignment = Enum.TextYAlignment.Top,
+		Parent = frame,
+	})
+
+	-- Boton VIAJAR / DETENER ------------------------------------------------
+	self._travelGoButton, self._travelGoStroke = self:_addSimpleButton(frame, {
+		name = "TravelGo",
+		y = 408,
+		height = 34,
+		text = "VIAJAR",
+		textSize = 13,
+		onClick = function()
+			self:_onTravelGoClicked()
+		end,
+	})
+end
+
+function UI:_travelIslandName(id: string): string
+	local travel = self._travel
+	if not travel then
+		return id
+	end
+	for _, island in ipairs(travel:GetIslands()) do
+		if island.id == id then
+			return island.name
+		end
+	end
+	return id
+end
+
+function UI:_onTravelButtonClicked()
+	if self._destroyed then
+		return
+	end
+	self:_setTravelVisible(not self._travelVisible)
+end
+
+function UI:_setTravelVisible(visible: boolean)
+	self._travelVisible = visible
+	if self._travelWindow then
+		self._travelWindow.Visible = visible
+	end
+	if visible then
+		self:_refreshTravelControls()
+	end
+end
+
+function UI:_refreshTravelControls()
+	if not self._travel then
+		return
+	end
+	self:_refreshTravelSeaButtons()
+	self:_refreshTravelSelectors()
+	self:_refreshTravelToggles()
+	self:_refreshTravelGoButton()
+	self:_refreshTravelPreview()
+end
+
+function UI:_refreshTravelSeaButtons()
+	if not self._travel then
+		return
+	end
+	local sea = self._travel:GetSea()
+	for i, entry in ipairs(self._travelSeaButtons or {}) do
+		local selected = i == sea
+		entry.button.BackgroundColor3 = if selected then PALETTE.crimson else PALETTE.control
+		entry.stroke.Color = if selected then PALETTE.crimson else PALETTE.electric
+	end
+end
+
+function UI:_refreshTravelSelectors()
+	local travel = self._travel
+	if not travel then
+		return
+	end
+
+	local ids = {}
+	for _, island in ipairs(travel:GetIslands()) do
+		table.insert(ids, island.id)
+	end
+
+	-- HOME: "__none__" + islas del mar actual.
+	local homeValues = { "__none__" }
+	local homeIndex = 1
+	local home = travel:GetHomePoint()
+	for i, id in ipairs(ids) do
+		table.insert(homeValues, id)
+		if id == home then
+			homeIndex = i + 1
+		end
+	end
+	if self._homeSelector then
+		self._homeSelector:setValues(homeValues, homeIndex)
+	end
+
+	-- Destino.
+	local destIndex = 1
+	local destination = travel:GetDestination()
+	for i, id in ipairs(ids) do
+		if id == destination then
+			destIndex = i
+			break
+		end
+	end
+	if self._destSelector then
+		self._destSelector:setValues(ids, destIndex)
+	end
+
+	-- Metodo.
+	if self._methodSelector then
+		local method = travel:GetMethod()
+		local methodIndex = 1
+		for i, value in ipairs(self._methodSelector.values) do
+			if value == method then
+				methodIndex = i
+				break
+			end
+		end
+		self._methodSelector:setIndex(methodIndex, false)
+	end
+end
+
+function UI:_refreshTravelToggles()
+	if not self._travel then
+		return
+	end
+
+	local rip = self._travel:GetRipIndra()
+	if self._ripButton then
+		self._ripButton.Text = "RIP INDRA (HIDRA/MANSION): " .. (if rip then "SI" else "NO")
+		self._ripButton.BackgroundColor3 = if rip then PALETTE.crimson else PALETTE.control
+		if self._ripStroke then
+			self._ripStroke.Color = if rip then PALETTE.crimson else PALETTE.electric
+		end
+	end
+
+	local tyrant = self._travel:GetTyrant()
+	if self._tyrantButton then
+		self._tyrantButton.Text = "TYRANT (PORTAL A TIKI): " .. (if tyrant then "SI" else "NO")
+		self._tyrantButton.BackgroundColor3 = if tyrant then PALETTE.crimson else PALETTE.control
+		if self._tyrantStroke then
+			self._tyrantStroke.Color = if tyrant then PALETTE.crimson else PALETTE.electric
+		end
+	end
+end
+
+function UI:_refreshTravelGoButton()
+	if not self._travel or not self._travelGoButton then
+		return
+	end
+	local running = self._travel:IsRunning()
+	self._travelGoButton.Text = if running then "DETENER VIAJE" else "VIAJAR"
+	self._travelGoButton.BackgroundColor3 = if running then PALETTE.crimson else PALETTE.control
+	if self._travelGoStroke then
+		self._travelGoStroke.Color = if running then PALETTE.crimson else PALETTE.electric
+	end
+end
+
+function UI:_refreshTravelPreview()
+	if not self._travel or not self._travelStatusLabel then
+		return
+	end
+	if self._travel:IsRunning() then
+		return
+	end
+	self._travelStatusLabel.Text = self._travel:PlanPreview()
+	self._travelStatusLabel.TextColor3 = PALETTE.muted
+end
+
+function UI:_onTravelStatus(text: string)
+	if self._destroyed then
+		return
+	end
+	if self._travelStatusLabel then
+		self._travelStatusLabel.Text = text
+		self._travelStatusLabel.TextColor3 = if self._travel and self._travel:IsRunning() then PALETTE.electric else PALETTE.muted
+	end
+	self:_refreshTravelGoButton()
+end
+
+function UI:_onTravelGoClicked()
+	if self._destroyed or not self._travel then
+		return
+	end
+	if self._travel:IsRunning() then
+		self._travel:Toggle(false)
+	else
+		self._travel:Toggle(true)
+	end
+	self:_refreshTravelGoButton()
+end
+
+function UI:_onTravelSeaChanged(sea: number)
+	if self._destroyed or not self._travel then
+		return
+	end
+	if self._travel:IsRunning() then
+		return
+	end
+	self._travel:SetSea(sea)
+	self:_refreshTravelSeaButtons()
+	self:_refreshTravelSelectors()
+	self:_refreshTravelPreview()
 end
 
 return UI

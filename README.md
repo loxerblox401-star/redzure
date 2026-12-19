@@ -9,7 +9,11 @@ init.luau              Punto de entrada remoto (descarga y compila los módulos)
 loader.lua             Punto de entrada local (inyecta dependencias del entorno)
 modules/auth.luau      Validación de tokens Work.ink y sesión guardada
 modules/movement.luau  Noclip y velocidad fija (16–250)
-modules/ui.luau        Ventana con toggle Noclip, slider de velocidad y cierre
+modules/hits.luau      Hit Near Mobs con rango y delay configurables
+modules/logger.luau    Grabador de eventos y remotos
+modules/netwatch.luau  Hook compartido de FireServer/InvokeServer
+modules/travel.luau    Viaje entre islas (barco, a pie, HOME y portales)
+modules/ui.luau        Ventana principal y panel TRAVEL
 AGENTS.md              Reglas de arquitectura
 ```
 
