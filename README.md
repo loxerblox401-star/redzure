@@ -16,6 +16,7 @@ modules/netwatch.luau  Hook compartido de FireServer/InvokeServer
 modules/travel.luau    Viaje entre islas (vuelo por el aire y barco)
 modules/ui.luau        Ventana principal y panel TRAVEL
 AGENTS.md              Reglas de arquitectura
+docs/night-hub/        Recopilación de estudio de Night Hub (contexto y remotos)
 ```
 
 ## Carga remota
