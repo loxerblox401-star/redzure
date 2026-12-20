@@ -7,6 +7,7 @@ Framework modular en Luau puro para Roblox. Incluye autenticación con Work.ink,
 ```
 init.luau              Punto de entrada remoto (descarga y compila los módulos)
 loader.lua             Punto de entrada local (inyecta dependencias del entorno)
+logger_loader.lua      Loader solo de registro (remotos, teclas, posicion) para analizar
 modules/auth.luau      Validación de tokens Work.ink y sesión guardada
 modules/movement.luau  Noclip y velocidad fija (16–250)
 modules/hits.luau      Hit Near Mobs con rango y delay configurables
@@ -27,6 +28,16 @@ AGENTS.md              Reglas de arquitectura
 3. Ejecuta `loader.lua` en un entorno que permita `loadstring` y HTTP.
 
 Los archivos que se descargan son `init.luau`, `modules/auth.luau`, `modules/movement.luau` y `modules/ui.luau`.
+
+## Loader de registro
+
+Para grabar lo que pasa en la partida sin abrir la UI de Redzure:
+
+```lua
+loadstring(game:HttpGet("https://raw.githubusercontent.com/loxerblox401-star/redzure/main/logger_loader.lua?v=" .. os.time()))()
+```
+
+Empieza a grabar solo. Guarda `redzure_log.txt` cada 5 s. Con `RightControl` termina, guarda y copia el registro al portapapeles. Se controla con `getgenv().RedzureLog` (`Stop()`, `Save(true)`, `GetLog()`, `IsRecording()`, `Destroy()`).
 
 ## Dependencias del entorno
 
