@@ -1,8 +1,7 @@
 --[[
 	Redzure — modules/travel.luau
 
-	Viaje entre islas de Blox Fruits. El script detecta solo el mar actual y si
-	Rip Indra / Tyrant estan desbloqueados (portales del Castle on the Sea). El
+	Viaje entre islas de Blox Fruits. El script detecta solo el mar actual. El
 	jugador solo elige la isla destino.
 
 	Reglas de viaje:
@@ -15,8 +14,6 @@
 			- Si no, vas volando directo al destino (velocidad max 350).
 		- Mientras dura el viaje se bloquea el movimiento del personaje
 		  (WalkSpeed / salto en 0) para que el jugador no interfiera.
-		- Portales (solo Third Sea): Castle <-> Floating Turtle y Castle <->
-		  Hydra necesitan Rip Indra; Castle <-> Tiki Outpost necesita Tyrant.
 
 	Ciclo de vida (AGENTS.md):
 		Init(deps)      deps.player y deps.logger son opcionales.
@@ -27,9 +24,8 @@
 		SetSea(n) / GetSea()             Mar actual (1..3).
 		SetDestination(id) / GetDestination()
 		GetIslands()                     Lista de islas del mar actual { id, name, pos }.
-		GetRipIndra() / GetTyrant() / GetPortalSummary()
 		CurrentIslandId()                Isla mas cercana al personaje.
-		Refresh()                        Vuelve a detectar mar y portales.
+		Refresh()                        Vuelve a detectar el mar.
 		SetWalkSpeed(n) / SetBoatSpeed(n)    Velocidad: a pie 100..350, barco 100..450.
 		PlanPreview()                    Texto con la ruta optima (para la UI).
 		SetStatusListener(fn)            fn(texto) cuando cambia el estado.
@@ -47,20 +43,15 @@ local DEFAULT_WALK_SPEED = 300
 local DEFAULT_BOAT_SPEED = 450
 
 local STOP_DISTANCE = 10
-local PORTAL_STOP_DISTANCE = 3
 local DEALER_STOP_DISTANCE = 10
 local BOAT_GRAB_DISTANCE = 600
 local FLY_CLEARANCE = 200
 local CRUISE_MIN_Y = 180
 
 -- Tiempos estimados (segundos) que usa el planificador.
-local PORTAL_TIME = 2.0
 local BUY_TIME = 2.0
 local BOARD_TIME = 1.2
 local BOAT_EDGE_OVERHEAD = 0.6
-
-local TELEPORT_TIMEOUT = 3.0
-local TELEPORT_MIN_DISTANCE = 150
 
 -- Nombres posibles del remoto BuyBoat (se prueban en orden hasta que aparezca
 -- un barco tuyo en workspace.Boats).
@@ -118,33 +109,6 @@ local ISLANDS = {
 	},
 }
 
--- Portales del Third Sea: origen (posA / posB) y requisito para usarlos.
-local PORTALS = {
-	[3] = {
-		{
-			a = "castle",
-			b = "floating_turtle",
-			posA = Vector3.new(-5092, 315, -3130),
-			posB = Vector3.new(-12471, 374, -7551),
-			requires = "ripIndra",
-		},
-		{
-			a = "castle",
-			b = "hydra",
-			posA = Vector3.new(-5092, 315, -3130),
-			posB = Vector3.new(5756, 610, -282),
-			requires = "ripIndra",
-		},
-		{
-			a = "castle",
-			b = "tiki_outpost",
-			posA = Vector3.new(-5092, 315, -3130),
-			posB = Vector3.new(-16200, 9, 420),
-			requires = "tyrant",
-		},
-	},
-}
-
 local ISLAND_INDEX = {}
 for sea, list in pairs(ISLANDS) do
 	ISLAND_INDEX[sea] = {}
@@ -165,87 +129,6 @@ local function clampSpeed(value: any, fallback: number, maxSpeed: number): numbe
 		return fallback
 	end
 	return math.floor(math.clamp(number, MIN_SPEED, maxSpeed) + 0.5)
-end
-
--- ---------------------------------------------------------------------------
--- Deteccion automatica (portales)
--- ---------------------------------------------------------------------------
-
-local function boolFromValue(value: any): boolean?
-	if type(value) == "boolean" then
-		return value
-	end
-	if type(value) == "number" then
-		return value ~= 0
-	end
-	if type(value) == "string" then
-		local lower = string.lower(value)
-		if lower == "true" or lower == "1" or lower == "yes" or lower == "unlocked" or lower == "open" then
-			return true
-		end
-		if lower == "false" or lower == "0" or lower == "no" or lower == "locked" or lower == "closed" then
-			return false
-		end
-	end
-	return nil
-end
-
--- true = desbloqueado, false = bloqueado, nil = sin pista.
-local function stateHint(name: any, value: any): boolean?
-	local key = string.lower(tostring(name or ""))
-	local bool = boolFromValue(value)
-	if bool == nil then
-		return nil
-	end
-	if string.find(key, "unlock", 1, true) or string.find(key, "enabl", 1, true) or string.find(key, "active", 1, true) or string.find(key, "open", 1, true) then
-		return bool
-	end
-	if string.find(key, "lock", 1, true) or string.find(key, "disabl", 1, true) or string.find(key, "closed", 1, true) or string.find(key, "block", 1, true) then
-		return not bool
-	end
-	return nil
-end
-
-local function readUnlockHint(object: any): boolean?
-	if not object then
-		return nil
-	end
-	local okAttrs, attrs = pcall(function()
-		return object:GetAttributes()
-	end)
-	if okAttrs and type(attrs) == "table" then
-		for name, value in pairs(attrs) do
-			local hint = stateHint(name, value)
-			if hint ~= nil then
-				return hint
-			end
-		end
-	end
-	local okChildren, children = pcall(function()
-		return object:GetChildren()
-	end)
-	if okChildren and type(children) == "table" then
-		for _, child in ipairs(children) do
-			if child:IsA("ValueBase") then
-				local hint = stateHint(child.Name, child.Value)
-				if hint ~= nil then
-					return hint
-				end
-			end
-		end
-	end
-	return nil
-end
-
-local function flagName(name: any): string?
-	local key = string.lower(tostring(name or ""))
-	if string.find(key, "tyrant", 1, true) then
-		return "tyrant"
-	end
-	if string.find(key, "ripindra", 1, true) or string.find(key, "rip_indra", 1, true) then
-		return "ripIndra"
-	end
-	return nil
 end
 
 -- ---------------------------------------------------------------------------
@@ -271,12 +154,6 @@ function Travel.Init(deps: any)
 
 	self._sea = SEA_PLACE_IDS[game.PlaceId] or 1
 	self._destination = nil
-	self._ripIndra = false
-	self._tyrant = false
-	self._ripDetected = nil
-	self._tyrantDetected = nil
-	self._portalObjects = {}
-	self._portalLastScan = nil
 	self._walkSpeed = DEFAULT_WALK_SPEED
 	self._boatSpeed = DEFAULT_BOAT_SPEED
 
@@ -285,7 +162,6 @@ function Travel.Init(deps: any)
 	self._destination = self:_nearestIslandId(startPos) or ISLANDS[self._sea][1].id
 
 	self:_detectSea(true)
-	self:_detectPortals()
 
 	return self
 end
@@ -358,7 +234,6 @@ function Travel:SetSea(sea: any): number
 	end
 
 	self._sea = value
-	self:_detectPortals()
 
 	local root = self:_getRoot()
 	local startPos = if root then root.Position else ISLANDS[value][1].pos
@@ -388,36 +263,6 @@ function Travel:SetDestination(id: any): string?
 	return self._destination
 end
 
-function Travel:GetRipIndra(): boolean
-	return self._ripIndra ~= false
-end
-
-function Travel:SetRipIndra(value: any): boolean
-	self._ripIndra = value == true
-	self._ripDetected = value == true
-	return self._ripIndra
-end
-
-function Travel:GetTyrant(): boolean
-	return self._tyrant ~= false
-end
-
-function Travel:SetTyrant(value: any): boolean
-	self._tyrant = value == true
-	self._tyrantDetected = value == true
-	return self._tyrant
-end
-
-function Travel:GetPortalSummary(): string
-	local function mark(value: boolean?): string
-		if value == nil then
-			return "?"
-		end
-		return if value then "SI" else "NO"
-	end
-	return "R. INDRA: " .. mark(self._ripDetected) .. " | TYRANT: " .. mark(self._tyrantDetected)
-end
-
 function Travel:CurrentIslandId(): string?
 	local root = self:_getRoot()
 	if not root then
@@ -431,7 +276,6 @@ function Travel:Refresh()
 		return
 	end
 	self:_detectSea()
-	self:_detectPortals()
 end
 
 function Travel:SetWalkSpeed(speed: any): number
@@ -485,9 +329,6 @@ end
 -- ---------------------------------------------------------------------------
 
 local function stepLabel(step: any): string
-	if step.type == "portal" then
-		return "PORTAL"
-	end
 	if step.method == "boat" then
 		return if step.viaDealer then "BARCO (COMPRAR)" else "BARCO"
 	end
@@ -573,7 +414,6 @@ function Travel:_buildPlan(): (any, string?)
 
 	local root = self:_getRoot()
 	local startPos = if root then root.Position else islands[1].pos
-	local startId = self:_nearestIslandId(startPos) or islands[1].id
 
 	local function travelStep(fromPos: Vector3, toPos: Vector3, toIsland: string)
 		local option = self:_travelOption(fromPos, toPos)
@@ -594,41 +434,6 @@ function Travel:_buildPlan(): (any, string?)
 		local step, cost = travelStep(startPos, dest.pos, dest.id)
 		bestSteps = { step }
 		bestCost = cost
-	end
-
-	-- Opcion 2: portal desbloqueado (solo Third Sea).
-	for _, portal in ipairs(PORTALS[self._sea] or {}) do
-		local unlocked = if portal.requires == "ripIndra" then self:GetRipIndra()
-			elseif portal.requires == "tyrant" then self:GetTyrant()
-			else true
-		if unlocked then
-			local routes = {
-				{ origin = portal.posA, originIsland = portal.a, farIsland = portal.b },
-				{ origin = portal.posB, originIsland = portal.b, farIsland = portal.a },
-			}
-			for _, route in ipairs(routes) do
-				local steps = {}
-				local cost = 0
-				local alreadyThere = startId == route.originIsland and (startPos - route.origin).Magnitude <= 200
-				if not alreadyThere then
-					local step, stepCost = travelStep(startPos, route.origin, route.originIsland)
-					table.insert(steps, step)
-					cost += stepCost
-				end
-				table.insert(steps, { type = "portal", originPos = route.origin, toIsland = route.farIsland })
-				cost += PORTAL_TIME
-				if route.farIsland ~= dest.id then
-					local farPos = (index[route.farIsland] and index[route.farIsland].pos) or startPos
-					local step, stepCost = travelStep(farPos, dest.pos, dest.id)
-					table.insert(steps, step)
-					cost += stepCost
-				end
-				if cost < bestCost then
-					bestCost = cost
-					bestSteps = steps
-				end
-			end
-		end
 	end
 
 	if not bestSteps then
@@ -709,14 +514,7 @@ function Travel:_run()
 			break
 		end
 
-		if step.type == "portal" then
-			self:_log("usando portal hacia " .. tostring(step.toIsland))
-			if not self:_doPortal(step) then
-				self:_log("el portal no se activo")
-				ok = false
-				break
-			end
-		elseif step.type == "travel" then
+		if step.type == "travel" then
 			if not self:_doTravel(step) then
 				ok = false
 				break
@@ -724,7 +522,7 @@ function Travel:_run()
 		end
 	end
 
-	-- Si un portal fallo, respaldo: viaje directo (aire/barco) al destino.
+	-- Si un paso fallo, respaldo: viaje directo (aire/barco) al destino.
 	if not ok and self._running and not self._destroyed and dest then
 		self:_log("respaldo: viaje directo a " .. dest.name)
 		self:_setStatus("Respaldo: viaje directo a " .. dest.name)
@@ -939,38 +737,6 @@ function Travel:_flyBoat(boat: any, toPos: Vector3, stopDistance: number): boole
 		end
 	end
 	return arrived
-end
-
--- Vuela hasta el portal y espera el teletransporte.
-function Travel:_doPortal(step: any): boolean
-	self:_setStatus("Entrando al portal...")
-	if not self:_flyAir(step.originPos, PORTAL_STOP_DISTANCE) then
-		return false
-	end
-
-	local root = self:_getRoot()
-	if not root then
-		return false
-	end
-	local before = root.Position
-	local deadline = os.clock() + TELEPORT_TIMEOUT
-
-	while self._running and not self._destroyed and os.clock() < deadline do
-		local currentRoot = self:_getRoot()
-		if not currentRoot then
-			return false
-		end
-		if (currentRoot.Position - before).Magnitude >= TELEPORT_MIN_DISTANCE then
-			self:_log("portal usado")
-			return true
-		end
-		-- Empuja suavemente al personaje dentro de la columna del portal.
-		pcall(function()
-			currentRoot.CFrame = CFrame.new(step.originPos)
-		end)
-		task.wait(0.1)
-	end
-	return false
 end
 
 -- ---------------------------------------------------------------------------
@@ -1223,104 +989,6 @@ function Travel:_nearestIslandId(position: Vector3): string?
 	return bestId
 end
 
-function Travel:_findPortalObjects()
-	self._portalObjects = self._portalObjects or {}
-	if self._portalObjects.ripIndra and self._portalObjects.tyrant then
-		return
-	end
-	if self._sea ~= 3 then
-		return
-	end
-	local now = os.clock()
-	if self._portalLastScan and (now - self._portalLastScan) < 1 then
-		return
-	end
-
-	self._portalLastScan = now
-	local roots = {}
-	for _, name in ipairs({ "Map", "_WorldOrigin", "WorldOrigin" }) do
-		local root = workspace:FindFirstChild(name)
-		if root then
-			table.insert(roots, root)
-		end
-	end
-	for _, child in ipairs(workspace:GetChildren()) do
-		if child ~= workspace.CurrentCamera then
-			table.insert(roots, child)
-		end
-	end
-	for _, root in ipairs(roots) do
-		local ok, descendants = pcall(function()
-			return root:GetDescendants()
-		end)
-		if ok and type(descendants) == "table" then
-			for _, item in ipairs(descendants) do
-				if item:IsA("Model") or item:IsA("BasePart") or item:IsA("Folder") or item:IsA("Configuration") then
-					local name = string.lower(item.Name)
-					if string.find(name, "portal", 1, true) then
-						if string.find(name, "tyrant", 1, true) then
-							self._portalObjects.tyrant = self._portalObjects.tyrant or item
-						elseif string.find(name, "indra", 1, true) then
-							self._portalObjects.ripIndra = self._portalObjects.ripIndra or item
-						end
-					end
-				end
-			end
-		end
-	end
-end
-
-function Travel:_detectPortals()
-	local detected = { ripIndra = nil, tyrant = nil }
-	local player = self._player
-	if player then
-		local okAttrs, attrs = pcall(function()
-			return player:GetAttributes()
-		end)
-		if okAttrs and type(attrs) == "table" then
-			for name, value in pairs(attrs) do
-				local flag = flagName(name)
-				local bool = boolFromValue(value)
-				if flag and bool ~= nil and detected[flag] == nil then
-					detected[flag] = bool
-				end
-			end
-		end
-		local data = player:FindFirstChild("Data")
-		if data then
-			local okDesc, descendants = pcall(function()
-				return data:GetDescendants()
-			end)
-			if okDesc and type(descendants) == "table" then
-				for _, item in ipairs(descendants) do
-					if item:IsA("ValueBase") then
-						local flag = flagName(item.Name)
-						local bool = boolFromValue(item.Value)
-						if flag and bool ~= nil and detected[flag] == nil then
-							detected[flag] = bool
-						end
-					end
-				end
-			end
-		end
-	end
-
-	self:_findPortalObjects()
-	if detected.ripIndra == nil then
-		detected.ripIndra = readUnlockHint(self._portalObjects.ripIndra)
-	end
-	if detected.tyrant == nil then
-		detected.tyrant = readUnlockHint(self._portalObjects.tyrant)
-	end
-
-	self._ripDetected = detected.ripIndra
-	self._tyrantDetected = detected.tyrant
-	-- Sin pista clara se asume desbloqueado; si el portal no responde, la ruta
-	-- usa el respaldo.
-	self._ripIndra = detected.ripIndra ~= false
-	self._tyrant = detected.tyrant ~= false
-end
-
 -- Mar por posicion: si el personaje esta sobre una isla clara de un mar.
 function Travel:_guessSeaByPosition(): number?
 	local root = self:_getRoot()
@@ -1370,9 +1038,6 @@ function Travel:_detectSea(force: boolean?)
 		local root = self:_getRoot()
 		local startPos = if root then root.Position else ISLANDS[sea][1].pos
 		self._destination = self:_nearestIslandId(startPos) or ISLANDS[sea][1].id
-	end
-	if force then
-		self:_detectPortals()
 	end
 end
 

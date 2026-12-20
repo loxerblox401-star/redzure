@@ -108,7 +108,6 @@ function UI.Init(deps: any)
 	-- Panel TRAVEL
 	self._travelWindow = nil
 	self._travelVisible = false
-	self._portalInfoLabel = nil
 	self._destSelector = nil
 	self._travelWalkSlider = nil
 	self._travelBoatSlider = nil
@@ -180,7 +179,6 @@ function UI:Destroy()
 	self._logger = nil
 	self._travel = nil
 	self._travelWindow = nil
-	self._portalInfoLabel = nil
 	self._destSelector = nil
 	self._travelWalkSlider = nil
 	self._travelBoatSlider = nil
@@ -946,12 +944,17 @@ function UI:_startWindowDrag(pointerStart: Vector2)
 end
 
 -- Arrastre generico de una ventana (ventana principal o panel TRAVEL).
-function UI:_startFrameDrag(frame: any, pointerStart: Vector2)
-	if not frame then
+-- InputBegan entrega la posicion como Vector3; AbsolutePosition es Vector2.
+function UI:_startFrameDrag(frame: any, pointerStart: any)
+	if not frame or pointerStart == nil then
 		return
 	end
 
-	local offset = frame.AbsolutePosition - pointerStart
+	local start = pointerStart
+	if typeof(start) == "Vector3" then
+		start = Vector2.new(start.X, start.Y)
+	end
+	local offset = frame.AbsolutePosition - start
 	self:_startPointerDrag(function(moveInput)
 		if not frame or not frame.Parent then
 			return
@@ -1280,24 +1283,10 @@ function UI:_buildTravel(parent: Instance)
 		self:_setTravelVisible(false)
 	end))
 
-	-- Info automatica: portales -------------------------------------------
-	self._portalInfoLabel = create("TextLabel", {
-		Name = "TravelPortalInfo",
-		Size = UDim2.new(1, -28, 0, 16),
-		Position = UDim2.fromOffset(14, 46),
-		BackgroundTransparency = 1,
-		Text = "",
-		TextColor3 = PALETTE.muted,
-		TextSize = 11,
-		Font = Enum.Font.GothamBold,
-		TextXAlignment = Enum.TextXAlignment.Left,
-		Parent = frame,
-	})
-
 	-- Destino ---------------------------------------------------------------
 	self._destSelector = self:_addSelector(frame, {
 		name = "TravelDest",
-		y = 70,
+		y = 50,
 		values = {},
 		index = 1,
 		format = function(value: string): string
@@ -1414,23 +1403,9 @@ function UI:_refreshTravelControls()
 		return
 	end
 	self._travel:Refresh()
-	self:_refreshTravelInfo()
 	self:_refreshTravelSelectors()
 	self:_refreshTravelGoButton()
 	self:_refreshTravelPreview()
-end
-
-function UI:_refreshTravelInfo()
-	if not self._travel then
-		return
-	end
-	if self._portalInfoLabel then
-		if self._travel:GetSea() == 3 then
-			self._portalInfoLabel.Text = "PORTALES: " .. self._travel:GetPortalSummary()
-		else
-			self._portalInfoLabel.Text = "PORTALES: SOLO EN SEA 3"
-		end
-	end
 end
 
 function UI:_refreshTravelSelectors()
@@ -1491,7 +1466,6 @@ function UI:_onTravelStatus(text: string)
 	end
 	self:_refreshTravelGoButton()
 	if self._travel and not self._travel:IsRunning() then
-		self:_refreshTravelInfo()
 		self:_refreshTravelSelectors()
 	end
 end
@@ -1504,7 +1478,6 @@ function UI:_onTravelGoClicked()
 		self._travel:Toggle(false)
 	else
 		self._travel:Refresh()
-		self:_refreshTravelInfo()
 		self:_refreshTravelSelectors()
 		self._travel:Toggle(true)
 	end

@@ -12,7 +12,7 @@ modules/movement.luau  Noclip y velocidad fija (16–250)
 modules/hits.luau      Hit Near Mobs con rango y delay configurables
 modules/logger.luau    Grabador de eventos y remotos
 modules/netwatch.luau  Hook compartido de FireServer/InvokeServer
-modules/travel.luau    Viaje entre islas (barco, a pie, HOME y portales)
+modules/travel.luau    Viaje entre islas (vuelo por el aire y barco)
 modules/ui.luau        Ventana principal y panel TRAVEL
 AGENTS.md              Reglas de arquitectura
 ```
