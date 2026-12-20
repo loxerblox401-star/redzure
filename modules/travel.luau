@@ -45,8 +45,6 @@ local DEFAULT_BOAT_SPEED = 450
 local STOP_DISTANCE = 10
 local DEALER_STOP_DISTANCE = 10
 local BOAT_GRAB_DISTANCE = 600
-local FLY_CLEARANCE = 200
-local CRUISE_MIN_Y = 180
 
 -- Tiempos estimados (segundos) que usa el planificador.
 local BUY_TIME = 2.0
@@ -587,7 +585,7 @@ function Travel:_doTravel(step: any): boolean
 	return self:_flyAir(step.toPos, STOP_DISTANCE)
 end
 
--- Vuela al personaje por encima del mar hasta `toPos` (sin tocar el agua).
+-- Vuela recto al personaje hasta `toPos` (linea recta, sin tocar el agua).
 function Travel:_flyAir(toPos: Vector3, stopDistance: number): boolean
 	stopDistance = stopDistance or STOP_DISTANCE
 	local humanoid = self:_getHumanoid()
@@ -603,10 +601,7 @@ function Travel:_flyAir(toPos: Vector3, stopDistance: number): boolean
 		return false
 	end
 
-	local cruiseY = math.max(root.Position.Y, toPos.Y, CRUISE_MIN_Y) + FLY_CLEARANCE
-	local waypoint = Vector3.new(toPos.X, cruiseY, toPos.Z)
-	local landing = Vector3.new(toPos.X, toPos.Y + 3, toPos.Z)
-	local descending = false
+	local target = Vector3.new(toPos.X, toPos.Y + 3, toPos.Z)
 	local last = os.clock()
 
 	while self._running and not self._destroyed do
@@ -620,13 +615,9 @@ function Travel:_flyAir(toPos: Vector3, stopDistance: number): boolean
 		end
 
 		local position = root.Position
-		if not descending and (waypoint - position).Magnitude <= 4 then
-			descending = true
-		end
-		local target = if descending then landing else waypoint
 		local delta = target - position
 		local distance = delta.Magnitude
-		if descending and distance <= stopDistance then
+		if distance <= stopDistance then
 			return true
 		end
 
@@ -677,15 +668,11 @@ function Travel:_flyBoat(boat: any, toPos: Vector3, stopDistance: number): boole
 		end
 	end
 
-	local startPos = getPos()
-	if not startPos then
+	if not getPos() then
 		return false
 	end
 
-	local cruiseY = math.max(startPos.Y, toPos.Y, CRUISE_MIN_Y) + FLY_CLEARANCE
-	local waypoint = Vector3.new(toPos.X, cruiseY, toPos.Z)
-	local landing = Vector3.new(toPos.X, toPos.Y + 6, toPos.Z)
-	local descending = false
+	local target = Vector3.new(toPos.X, toPos.Y + 6, toPos.Z)
 	local last = os.clock()
 	local arrived = false
 
@@ -694,13 +681,9 @@ function Travel:_flyBoat(boat: any, toPos: Vector3, stopDistance: number): boole
 		if not position then
 			break
 		end
-		if not descending and (waypoint - position).Magnitude <= 4 then
-			descending = true
-		end
-		local target = if descending then landing else waypoint
 		local delta = target - position
 		local distance = delta.Magnitude
-		if descending and distance <= stopDistance then
+		if distance <= stopDistance then
 			arrived = true
 			break
 		end
