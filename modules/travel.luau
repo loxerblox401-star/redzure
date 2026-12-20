@@ -68,7 +68,9 @@ local AVAILABLE_METHODS = { auto = true, walk = true, boat = true, home = true, 
 local SEA_PLACE_IDS = {
 	[2753915549] = 1,
 	[4442272183] = 2,
+	[79091703265657] = 2,
 	[7449423635] = 3,
+	[100117331123089] = 3,
 }
 
 -- Islas por mar. Las posiciones son coordenadas aproximadas del punto de
@@ -310,6 +312,7 @@ function Travel.Init(deps: any)
 	local startPos = if root then root.Position else ISLANDS[self._sea][1].pos
 	self._destination = self:_nearestIslandId(startPos) or ISLANDS[self._sea][1].id
 
+	self:_detectSea(true)
 	self:_detectHome()
 	self:_detectPortals()
 
@@ -496,6 +499,7 @@ function Travel:Refresh()
 	if self._destroyed then
 		return
 	end
+	self:_detectSea()
 	self:_detectHome()
 	self:_detectPortals()
 end
@@ -1363,6 +1367,61 @@ function Travel:_detectPortals()
 	-- usa el respaldo a pie.
 	self._ripIndra = detected.ripIndra ~= false
 	self._tyrant = detected.tyrant ~= false
+end
+
+-- Mar por posicion: si el personaje esta sobre una isla clara de un mar.
+function Travel:_guessSeaByPosition(): number?
+	local root = self:_getRoot()
+	if not root then
+		return nil
+	end
+	local position = root.Position
+	local bestSea: number? = nil
+	local bestDist = math.huge
+	local secondDist = math.huge
+	for sea, list in pairs(ISLANDS) do
+		local seaDist = math.huge
+		for _, island in ipairs(list) do
+			local distance = (island.pos - position).Magnitude
+			if distance < seaDist then
+				seaDist = distance
+			end
+		end
+		if seaDist < bestDist then
+			secondDist = bestDist
+			bestDist = seaDist
+			bestSea = sea
+		elseif seaDist < secondDist then
+			secondDist = seaDist
+		end
+	end
+	if bestSea and bestDist <= 1200 and (secondDist - bestDist) >= 600 then
+		return bestSea
+	end
+	return nil
+end
+
+-- Mar actual: primero PlaceId (incluye los IDs nuevos); si no aparece,
+-- se adivina por la isla donde esta el personaje.
+function Travel:_detectSea(force: boolean?)
+	local sea = SEA_PLACE_IDS[game.PlaceId]
+	if not sea then
+		sea = self:_guessSeaByPosition() or self._sea or 1
+	end
+	if sea == self._sea then
+		return
+	end
+	self._sea = sea
+	local index = ISLAND_INDEX[sea]
+	if not (self._destination and index[self._destination]) then
+		local root = self:_getRoot()
+		local startPos = if root then root.Position else ISLANDS[sea][1].pos
+		self._destination = self:_nearestIslandId(startPos) or ISLANDS[sea][1].id
+	end
+	if force then
+		self:_detectHome()
+		self:_detectPortals()
+	end
 end
 
 function Travel:_detectHome()
