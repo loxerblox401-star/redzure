@@ -1,10 +1,10 @@
 --[[
 	Redzure — modules/travel.luau
 
-	Viaje entre islas de Blox Fruits: el jugador elige mar (1, 2 o 3), isla
-	destino, su checkpoint (HOME), si mato a Rip Indra y a Tyrant (portales del
-	Castle on the Sea) y el metodo. El modulo planea la ruta mas rapida y la
-	ejecuta.
+	Viaje entre islas de Blox Fruits: el script detecta solo el mar actual, el
+	HOME del jugador y si Rip Indra / Tyrant estan desbloqueados (portales del
+	Castle on the Sea). El jugador solo elige la isla destino. El modulo planea
+	la ruta mas rapida (siempre automatica) y la ejecuta.
 
 	Metodos de viaje:
 		- Sin barco: mueve el personaje a la velocidad del slider (100..500).
@@ -29,9 +29,10 @@
 	Metodos publicos:
 		SetSea(n) / GetSea()             Mar actual (1..3).
 		SetDestination(id)               Isla destino en el mar actual.
-		SetHomePoint(id | nil)           Checkpoint (HOME) del jugador.
-		SetRipIndra(bool) / SetTyrant(bool)  Portales desbloqueados.
-		SetMethod(method)                "auto" | "walk" | "boat" | "home" | "portal".
+		GetHomePoint() / GetHomeLabel()  HOME detectado (solo usable en su mar).
+		SetHomeHere(id)                  Fija el HOME; solo si estas en esa isla.
+		GetPortalSummary()               Estado detectado de los portales.
+		Refresh()                        Vuelve a detectar HOME y portales.
 		SetWalkSpeed(n) / SetBoatSpeed(n)    Velocidad 100..500 studs/s.
 		GetIslands()                     Lista de islas del mar actual { id, name, pos }.
 		PlanPreview()                    Texto con la ruta optima (para la UI).
@@ -168,6 +169,110 @@ local function clampSpeed(value: any, fallback: number): number
 end
 
 -- ---------------------------------------------------------------------------
+-- Deteccion automatica (HOME y portales)
+-- ---------------------------------------------------------------------------
+
+local function normalizeName(text: any): string
+	local value = string.lower(tostring(text or ""))
+	value = string.gsub(value, "[%s_%-%'%|]", "")
+	return value
+end
+
+local HOME_ALIASES = {
+	starterisland = { sea = 1, id = "starter" },
+	piratestarter = { sea = 1, id = "starter" },
+	usoppisland = { sea = 2, id = "usoap_island" },
+}
+
+local HOME_LOOKUP = {}
+for sea, list in pairs(ISLANDS) do
+	for _, island in ipairs(list) do
+		HOME_LOOKUP[normalizeName(island.name)] = { sea = sea, id = island.id }
+		HOME_LOOKUP[normalizeName(island.id)] = { sea = sea, id = island.id }
+	end
+end
+for key, entry in pairs(HOME_ALIASES) do
+	HOME_LOOKUP[key] = entry
+end
+
+local function boolFromValue(value: any): boolean?
+	if type(value) == "boolean" then
+		return value
+	end
+	if type(value) == "number" then
+		return value ~= 0
+	end
+	if type(value) == "string" then
+		local lower = string.lower(value)
+		if lower == "true" or lower == "1" or lower == "yes" or lower == "unlocked" or lower == "open" then
+			return true
+		end
+		if lower == "false" or lower == "0" or lower == "no" or lower == "locked" or lower == "closed" then
+			return false
+		end
+	end
+	return nil
+end
+
+-- true = desbloqueado, false = bloqueado, nil = sin pista.
+local function stateHint(name: any, value: any): boolean?
+	local key = string.lower(tostring(name or ""))
+	local bool = boolFromValue(value)
+	if bool == nil then
+		return nil
+	end
+	if string.find(key, "unlock", 1, true) or string.find(key, "enabl", 1, true) or string.find(key, "active", 1, true) or string.find(key, "open", 1, true) then
+		return bool
+	end
+	if string.find(key, "lock", 1, true) or string.find(key, "disabl", 1, true) or string.find(key, "closed", 1, true) or string.find(key, "block", 1, true) then
+		return not bool
+	end
+	return nil
+end
+
+local function readUnlockHint(object: any): boolean?
+	if not object then
+		return nil
+	end
+	local okAttrs, attrs = pcall(function()
+		return object:GetAttributes()
+	end)
+	if okAttrs and type(attrs) == "table" then
+		for name, value in pairs(attrs) do
+			local hint = stateHint(name, value)
+			if hint ~= nil then
+				return hint
+			end
+		end
+	end
+	local okChildren, children = pcall(function()
+		return object:GetChildren()
+	end)
+	if okChildren and type(children) == "table" then
+		for _, child in ipairs(children) do
+			if child:IsA("ValueBase") then
+				local hint = stateHint(child.Name, child.Value)
+				if hint ~= nil then
+					return hint
+				end
+			end
+		end
+	end
+	return nil
+end
+
+local function flagName(name: any): string?
+	local key = string.lower(tostring(name or ""))
+	if string.find(key, "tyrant", 1, true) then
+		return "tyrant"
+	end
+	if string.find(key, "ripindra", 1, true) or string.find(key, "rip_indra", 1, true) then
+		return "ripIndra"
+	end
+	return nil
+end
+
+-- ---------------------------------------------------------------------------
 -- Ciclo de vida
 -- ---------------------------------------------------------------------------
 
@@ -189,8 +294,14 @@ function Travel.Init(deps: any)
 	self._sea = SEA_PLACE_IDS[game.PlaceId] or 1
 	self._destination = nil
 	self._home = nil
+	self._homeSea = nil
+	self._homeRaw = nil
 	self._ripIndra = false
 	self._tyrant = false
+	self._ripDetected = nil
+	self._tyrantDetected = nil
+	self._portalObjects = {}
+	self._portalLastScan = nil
 	self._method = "auto"
 	self._walkSpeed = DEFAULT_WALK_SPEED
 	self._boatSpeed = DEFAULT_BOAT_SPEED
@@ -198,6 +309,9 @@ function Travel.Init(deps: any)
 	local root = self:_getRoot()
 	local startPos = if root then root.Position else ISLANDS[self._sea][1].pos
 	self._destination = self:_nearestIslandId(startPos) or ISLANDS[self._sea][1].id
+
+	self:_detectHome()
+	self:_detectPortals()
 
 	return self
 end
@@ -266,7 +380,9 @@ function Travel:SetSea(sea: any): number
 	end
 
 	self._sea = value
-	self._home = nil
+	-- El HOME se vuelve a leer: solo se usa si pertenece al mar actual.
+	self:_detectHome()
+	self:_detectPortals()
 
 	local root = self:_getRoot()
 	local startPos = if root then root.Position else ISLANDS[value][1].pos
@@ -297,37 +413,161 @@ function Travel:SetDestination(id: any): string?
 end
 
 function Travel:GetHomePoint(): string?
-	return self._home
+	if self._home and self._homeSea == self._sea then
+		return self._home
+	end
+	return nil
+end
+
+function Travel:GetHomeLabel(): string
+	local island = nil
+	if self._home and self._homeSea then
+		local index = ISLAND_INDEX[self._homeSea]
+		island = index and index[self._home]
+	end
+	if self._home and self._homeSea == self._sea then
+		return if island then island.name else self._home
+	end
+	if self._home and self._homeSea then
+		local name = if island then island.name else self._home
+		return name .. " (OTRO MAR: SEA " .. tostring(self._homeSea) .. ")"
+	end
+	if self._homeRaw and self._homeRaw ~= "" then
+		return self._homeRaw .. " (NO RECONOCIDO)"
+	end
+	return "DESCONOCIDO"
 end
 
 function Travel:SetHomePoint(id: any): string?
 	if self._destroyed then
-		return self._home
+		return self:GetHomePoint()
 	end
 	if id == nil or id == "" or id == "__none__" then
 		self._home = nil
+		self._homeSea = nil
+		self._homeRaw = nil
 	elseif type(id) == "string" and ISLAND_INDEX[self._sea][id] then
 		self._home = id
+		self._homeSea = self._sea
+		self._homeRaw = nil
 	end
-	return self._home
+	return self:GetHomePoint()
 end
 
 function Travel:GetRipIndra(): boolean
-	return self._ripIndra
+	return self._ripIndra ~= false
 end
 
 function Travel:SetRipIndra(value: any): boolean
 	self._ripIndra = value == true
+	self._ripDetected = value == true
 	return self._ripIndra
 end
 
 function Travel:GetTyrant(): boolean
-	return self._tyrant
+	return self._tyrant ~= false
 end
 
 function Travel:SetTyrant(value: any): boolean
 	self._tyrant = value == true
+	self._tyrantDetected = value == true
 	return self._tyrant
+end
+
+function Travel:GetPortalSummary(): string
+	local function mark(value: boolean?): string
+		if value == nil then
+			return "?"
+		end
+		return if value then "SI" else "NO"
+	end
+	return "R. INDRA: " .. mark(self._ripDetected) .. " | TYRANT: " .. mark(self._tyrantDetected)
+end
+
+function Travel:CurrentIslandId(): string?
+	local root = self:_getRoot()
+	if not root then
+		return nil
+	end
+	return self:_nearestIslandId(root.Position)
+end
+
+function Travel:Refresh()
+	if self._destroyed then
+		return
+	end
+	self:_detectHome()
+	self:_detectPortals()
+end
+
+-- Comprueba si se puede fijar el HOME en `islandId`.
+-- El servidor asigna el spawn mas cercano al personaje, asi que solo se
+-- permite si el jugador esta parado en esa misma isla.
+function Travel:CanSetHome(islandId: any): (boolean, string)
+	if self._destroyed then
+		return false, "script detenido"
+	end
+	if type(islandId) ~= "string" or not ISLAND_INDEX[self._sea][islandId] then
+		return false, "isla no valida en este mar"
+	end
+	if self._sea == 1 then
+		return false, "Sea 1 no tiene Set Home Point"
+	end
+	local target = ISLAND_INDEX[self._sea][islandId]
+	local current = self:CurrentIslandId()
+	if current ~= islandId then
+		return false, "debes estar en " .. target.name .. " para fijar el HOME"
+	end
+	return true, "ok"
+end
+
+function Travel:SetHomeHere(islandId: any): (boolean, string)
+	local can, reason = self:CanSetHome(islandId)
+	if not can then
+		return false, tostring(reason)
+	end
+	local target = ISLAND_INDEX[self._sea][islandId]
+	local commF = self:_getCommF()
+	if not commF then
+		return false, "no se encontro CommF_"
+	end
+	if self._home == islandId and self._homeSea == self._sea then
+		return true, "el HOME ya estaba en " .. target.name
+	end
+
+	-- Acerca al personaje al spawn de la isla elegida antes de pedir el cambio.
+	local root = self:_getRoot()
+	if root then
+		pcall(function()
+			root.CFrame = CFrame.new(target.pos)
+		end)
+		task.wait(0.1)
+	end
+
+	local before = self._homeRaw
+	local ok = pcall(function()
+		commF:InvokeServer("SetSpawnPoint")
+	end)
+	if not ok then
+		return false, "el servidor rechazo SetSpawnPoint"
+	end
+
+	local deadline = os.clock() + 2.0
+	self:_detectHome()
+	while os.clock() < deadline do
+		if self._home == islandId and self._homeSea == self._sea then
+			return true, "HOME fijado en " .. target.name
+		end
+		task.wait(0.1)
+		self:_detectHome()
+	end
+	if self._home == islandId and self._homeSea == self._sea then
+		return true, "HOME fijado en " .. target.name
+	end
+	if self._homeRaw == before then
+		return false, "el HOME no cambio (sigue en " .. self:GetHomeLabel() .. ")"
+	end
+	return false, "el HOME quedo en " .. self:GetHomeLabel()
 end
 
 function Travel:GetMethod(): string
@@ -439,19 +679,13 @@ function Travel:_buildPlan(): (any, string?)
 	local startPos = if root then root.Position else islands[1].pos
 	local startId = self:_nearestIslandId(startPos) or islands[1].id
 
-	local method = self._method
-	local allowWalk = method == "auto" or method == "walk" or method == "home" or method == "portal"
-	local allowBoat = method == "auto" or method == "boat" or method == "portal"
-	local allowHome = (method == "auto" or method == "home") and self._home ~= nil and index[self._home] ~= nil
-	local allowPortal = method == "auto" or method == "portal"
+	-- El metodo es siempre automatico: se elige la ruta mas rapida.
+	local allowWalk = true
+	local allowBoat = true
+	local homeId = self:GetHomePoint()
+	local allowHome = homeId ~= nil
+	local allowPortal = true
 	local boatAvailable = allowBoat and (self:_findOwnBoat() ~= nil or self:_dealerNearby() ~= nil)
-
-	if method == "boat" and not boatAvailable then
-		return nil, "sin barco (compra uno en el Boat Dealer)"
-	end
-	if method == "home" and not allowHome then
-		return nil, "no elegiste HOME"
-	end
 
 	local walkSpeed = self._walkSpeed
 	local boatSpeed = self._boatSpeed
@@ -546,8 +780,8 @@ function Travel:_buildPlan(): (any, string?)
 		-- Portales del Third Sea.
 		if allowPortal then
 			for _, portal in ipairs(PORTALS[self._sea] or {}) do
-				local unlocked = if portal.requires == "ripIndra" then self._ripIndra
-					elseif portal.requires == "tyrant" then self._tyrant
+				local unlocked = if portal.requires == "ripIndra" then self:GetRipIndra()
+					elseif portal.requires == "tyrant" then self:GetTyrant()
 					else true
 				if unlocked then
 					if u == portal.a then
@@ -567,11 +801,11 @@ function Travel:_buildPlan(): (any, string?)
 			end
 		end
 
-		-- Home (teletransporte al checkpoint guardado).
+		-- Home (teletransporte al checkpoint guardado, solo si es del mar actual).
 		if allowHome and not state.homeUsed then
-			relax(currentKey, self._home, true, state.portalUsed, HOME_TIME, {
+			relax(currentKey, homeId, true, state.portalUsed, HOME_TIME, {
 				type = "home",
-				toIsland = self._home,
+				toIsland = homeId,
 			})
 		end
 	end
@@ -582,17 +816,12 @@ function Travel:_buildPlan(): (any, string?)
 	for k, d in pairs(dist) do
 		local state = meta[k]
 		if state and state.id == dest.id and d < bestCost then
-			if method ~= "portal" or state.portalUsed then
-				bestKey = k
-				bestCost = d
-			end
+			bestKey = k
+			bestCost = d
 		end
 	end
 
 	if not bestKey then
-		if method == "portal" then
-			return nil, "sin ruta con portales (revisa Rip Indra / Tyrant)"
-		end
 		return nil, "sin ruta disponible"
 	end
 
@@ -1037,6 +1266,136 @@ function Travel:_nearestIslandId(position: Vector3): string?
 		end
 	end
 	return bestId
+end
+
+function Travel:_findPortalObjects()
+	self._portalObjects = self._portalObjects or {}
+	if self._portalObjects.ripIndra and self._portalObjects.tyrant then
+		return
+	end
+	if self._sea ~= 3 then
+		return
+	end
+	local now = os.clock()
+	if self._portalLastScan and (now - self._portalLastScan) < 1 then
+		return
+	end
+	self._portalLastScan = now
+	local roots = {}
+	for _, name in ipairs({ "Map", "_WorldOrigin", "WorldOrigin" }) do
+		local root = workspace:FindFirstChild(name)
+		if root then
+			table.insert(roots, root)
+		end
+	end
+	for _, child in ipairs(workspace:GetChildren()) do
+		if child ~= workspace.CurrentCamera then
+			table.insert(roots, child)
+		end
+	end
+	for _, root in ipairs(roots) do
+		local ok, descendants = pcall(function()
+			return root:GetDescendants()
+		end)
+		if ok and type(descendants) == "table" then
+			for _, item in ipairs(descendants) do
+				if item:IsA("Model") or item:IsA("BasePart") or item:IsA("Folder") or item:IsA("Configuration") then
+					local name = string.lower(item.Name)
+					if string.find(name, "portal", 1, true) then
+						if string.find(name, "tyrant", 1, true) then
+							self._portalObjects.tyrant = self._portalObjects.tyrant or item
+						elseif string.find(name, "indra", 1, true) then
+							self._portalObjects.ripIndra = self._portalObjects.ripIndra or item
+						end
+					end
+				end
+			end
+		end
+	end
+end
+
+function Travel:_detectPortals()
+	local detected = { ripIndra = nil, tyrant = nil }
+	local player = self._player
+	if player then
+		local okAttrs, attrs = pcall(function()
+			return player:GetAttributes()
+		end)
+		if okAttrs and type(attrs) == "table" then
+			for name, value in pairs(attrs) do
+				local flag = flagName(name)
+				local bool = boolFromValue(value)
+				if flag and bool ~= nil and detected[flag] == nil then
+					detected[flag] = bool
+				end
+			end
+		end
+		local data = player:FindFirstChild("Data")
+		if data then
+			local okDesc, descendants = pcall(function()
+				return data:GetDescendants()
+			end)
+			if okDesc and type(descendants) == "table" then
+				for _, item in ipairs(descendants) do
+					if item:IsA("ValueBase") then
+						local flag = flagName(item.Name)
+						local bool = boolFromValue(item.Value)
+						if flag and bool ~= nil and detected[flag] == nil then
+							detected[flag] = bool
+						end
+					end
+				end
+			end
+		end
+	end
+
+	self:_findPortalObjects()
+	if detected.ripIndra == nil then
+		detected.ripIndra = readUnlockHint(self._portalObjects.ripIndra)
+	end
+	if detected.tyrant == nil then
+		detected.tyrant = readUnlockHint(self._portalObjects.tyrant)
+	end
+
+	self._ripDetected = detected.ripIndra
+	self._tyrantDetected = detected.tyrant
+	-- Sin pista clara se asume desbloqueado; si el portal no responde, la ruta
+	-- usa el respaldo a pie.
+	self._ripIndra = detected.ripIndra ~= false
+	self._tyrant = detected.tyrant ~= false
+end
+
+function Travel:_detectHome()
+	local player = self._player
+	local raw = nil
+	if player then
+		local data = player:FindFirstChild("Data")
+		local spawnPoint = data and data:FindFirstChild("SpawnPoint")
+		if spawnPoint and spawnPoint:IsA("ValueBase") then
+			raw = spawnPoint.Value
+		end
+	end
+	self._homeRaw = if raw ~= nil and tostring(raw) ~= "" then tostring(raw) else nil
+	self._home = nil
+	self._homeSea = nil
+	if not self._homeRaw then
+		return
+	end
+
+	local key = normalizeName(self._homeRaw)
+	local entry = HOME_LOOKUP[key]
+	if not entry and key ~= "" then
+		for name, candidate in pairs(HOME_LOOKUP) do
+			if name ~= "" and (string.find(key, name, 1, true) or string.find(name, key, 1, true)) then
+				entry = candidate
+				break
+			end
+		end
+	end
+	if entry then
+		self._home = entry.id
+		self._homeSea = entry.sea
+	end
 end
 
 function Travel:_log(message: string)
