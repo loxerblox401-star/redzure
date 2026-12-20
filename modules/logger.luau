@@ -32,6 +32,40 @@ local UserInputService = game:GetService("UserInputService")
 
 local MAX_LINES = 20000
 
+-- Remotos que no aportan nada (spam de efectos y de UI). Se ignoran.
+local SKIP_REMOTE_OUT = {
+	getprofilebackgroundlist = true,
+	delayedrequestfunction = true,
+	["re/inputtelemetry"] = true,
+	["re/registerhit"] = true,
+	onanalyticsupdate = true,
+	["re/onanalyticsactivity"] = true,
+	getiscomingsoon = true,
+	getsetting = true,
+	xisd = true,
+}
+
+local SKIP_REMOTE_IN = {
+	fx = true,
+	combo = true,
+	seginthit = true,
+	["segmenthit"] = true,
+	["re/cancelequipanim"] = true,
+	["re/playattackstarteffect"] = true,
+	["re/visualequipped"] = true,
+	["re/visualunequipped"] = true,
+	["re/onitemreplicationservicerefreshed"] = true,
+	["fortbuilderalliesreplication"] = true,
+	timesyncevent = true,
+	requeststreamaroundasync = true,
+	bodymover = true,
+	charactertransparency = true,
+}
+
+local IN_DEDUPE_TIME = 1.0
+local POS_IDLE_TIME = 3.0
+local POS_MIN_MOVE = 15
+
 local Logger = {}
 Logger.__index = Logger
 
@@ -116,6 +150,15 @@ function Logger.Init(deps: any)
 	self._namecallHooked = false
 	self._originalNamecall = nil
 
+	-- Filtros: conteo de remotos enviados, dedupe y muestreo de posicion.
+	self._outCounts = {}
+	self._lastInKey = nil
+	self._lastInAt = 0
+	self._lastPos = nil
+	self._lastState = nil
+	self._lastTool = nil
+	self._lastPosAt = 0
+
 	return self
 end
 
@@ -128,6 +171,13 @@ function Logger:Start()
 	self._lines = {}
 	self._truncated = false
 	self._t0 = os.clock()
+	self._outCounts = {}
+	self._lastInKey = nil
+	self._lastInAt = 0
+	self._lastPos = nil
+	self._lastState = nil
+	self._lastTool = nil
+	self._lastPosAt = 0
 
 	self:_append("info", "registro iniciado")
 	self:_connectInput()
@@ -155,6 +205,7 @@ function Logger:Stop()
 		return
 	end
 
+	self:_appendSummary()
 	self:_append("info", "registro terminado")
 	self._recording = false
 
@@ -191,6 +242,35 @@ function Logger:Destroy()
 	end
 	self._netwatch = nil
 	self._player = nil
+end
+
+-- Resumen de remotos enviados (cuantas veces se llamo a cada uno).
+function Logger:_appendSummary()
+	local entries = {}
+	for key, count in pairs(self._outCounts) do
+		table.insert(entries, { key = key, count = count })
+	end
+	table.sort(entries, function(a, b)
+		return a.count > b.count
+	end)
+	if #entries == 0 then
+		return
+	end
+	self:_append("info", "resumen remotos enviados:")
+	for index = 1, math.min(#entries, 20) do
+		self:_append("info", string.format("  %dx %s", entries[index].count, entries[index].key))
+	end
+end
+
+-- Registra un envio al servidor si no es spam.
+function Logger:_noteOut(method: string, name: any, argsText: string)
+	local lower = string.lower(tostring(name or ""))
+	if SKIP_REMOTE_OUT[lower] then
+		return
+	end
+	local key = method .. " " .. tostring(name)
+	self._outCounts[key] = (self._outCounts[key] or 0) + 1
+	self:_append("remote-out", key .. " " .. argsText)
 end
 
 -- Agrega una linea informativa al registro (si se esta grabando).
@@ -343,9 +423,20 @@ function Logger:_connectRemotes()
 			for _, item in ipairs(list) do
 				if item:IsA("RemoteEvent") or item:IsA("UnreliableRemoteEvent") then
 					local remote = item
-					self:_connect(remote.OnClientEvent, function(...)
-						self:_append("remote-in", remote.Name .. " " .. formatArgs(...))
-					end)
+					local lowerName = string.lower(tostring(remote.Name or ""))
+					if not SKIP_REMOTE_IN[lowerName] then
+						self:_connect(remote.OnClientEvent, function(...)
+							local argsText = formatArgs(...)
+							local key = remote.Name .. argsText
+							local now = os.clock()
+							if key == self._lastInKey and (now - self._lastInAt) < IN_DEDUPE_TIME then
+								return
+							end
+							self._lastInKey = key
+							self._lastInAt = now
+							self:_append("remote-in", key)
+						end)
+					end
 				end
 			end
 		end
@@ -367,7 +458,7 @@ function Logger:_hookNamecall()
 			end)
 			local okArgs, argsText = pcall(formatArgs, ...)
 			if okName and okArgs then
-				logger:_append("remote-out", method .. " " .. tostring(name) .. " " .. argsText)
+				logger:_noteOut(method, name, argsText)
 			end
 		end)
 		if self._netwatchWatch then
@@ -394,7 +485,7 @@ function Logger:_hookNamecall()
 					end)
 					local okArgs, argsText = pcall(formatArgs, ...)
 					if okName and okArgs then
-						logger:_append("remote-out", method .. " " .. tostring(name) .. " " .. argsText)
+						logger:_noteOut(method, name, argsText)
 					end
 				end
 			end
@@ -446,6 +537,21 @@ function Logger:_samplePosition()
 	end
 
 	local tool = character:FindFirstChildOfClass("Tool")
+	local toolName = if tool then tool.Name else "-"
+
+	-- Solo escribe pos cuando cambio algo importante o paso el tiempo.
+	local now = os.clock()
+	local moved = self._lastPos == nil or (position - self._lastPos).Magnitude >= POS_MIN_MOVE
+	local changed = state ~= self._lastState or toolName ~= self._lastTool
+	local idle = self._lastPosAt == 0 or (now - self._lastPosAt) >= POS_IDLE_TIME
+	if not (moved or changed or idle) then
+		return
+	end
+	self._lastPos = position
+	self._lastState = state
+	self._lastTool = toolName
+	self._lastPosAt = now
+
 	self:_append(
 		"pos",
 		string.format(
@@ -455,7 +561,7 @@ function Logger:_samplePosition()
 			position.Z,
 			state,
 			walkSpeed,
-			if tool then tool.Name else "-"
+			toolName
 		)
 	)
 end
