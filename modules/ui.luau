@@ -108,18 +108,14 @@ function UI.Init(deps: any)
 	-- Panel TRAVEL
 	self._travelWindow = nil
 	self._travelVisible = false
-	self._homeInfoLabel = nil
 	self._portalInfoLabel = nil
 	self._destSelector = nil
-	self._setHomeSelector = nil
-	self._setHomeButton = nil
 	self._travelWalkSlider = nil
 	self._travelBoatSlider = nil
 	self._travelStatusLabel = nil
 	self._travelGoButton = nil
 	self._travelGoStroke = nil
 	self._travelButton = nil
-	self._travelNoticeUntil = 0
 
 	-- Minimizar / mover
 	self._minimized = false
@@ -184,11 +180,8 @@ function UI:Destroy()
 	self._logger = nil
 	self._travel = nil
 	self._travelWindow = nil
-	self._homeInfoLabel = nil
 	self._portalInfoLabel = nil
 	self._destSelector = nil
-	self._setHomeSelector = nil
-	self._setHomeButton = nil
 	self._travelWalkSlider = nil
 	self._travelBoatSlider = nil
 	self._travelStatusLabel = nil
@@ -1215,7 +1208,7 @@ end
 function UI:_buildTravel(parent: Instance)
 	local frame = create("Frame", {
 		Name = "TravelWindow",
-		Size = UDim2.fromOffset(300, 394),
+		Size = UDim2.fromOffset(300, 330),
 		Position = UDim2.fromOffset(380, 60),
 		BackgroundColor3 = PALETTE.background,
 		BorderSizePixel = 0,
@@ -1287,23 +1280,11 @@ function UI:_buildTravel(parent: Instance)
 		self:_setTravelVisible(false)
 	end))
 
-	-- Info automatica: HOME y portales -------------------------------------
-	self._homeInfoLabel = create("TextLabel", {
-		Name = "TravelHomeInfo",
-		Size = UDim2.new(1, -28, 0, 16),
-		Position = UDim2.fromOffset(14, 46),
-		BackgroundTransparency = 1,
-		Text = "",
-		TextColor3 = PALETTE.muted,
-		TextSize = 11,
-		Font = Enum.Font.GothamBold,
-		TextXAlignment = Enum.TextXAlignment.Left,
-		Parent = frame,
-	})
+	-- Info automatica: portales -------------------------------------------
 	self._portalInfoLabel = create("TextLabel", {
 		Name = "TravelPortalInfo",
 		Size = UDim2.new(1, -28, 0, 16),
-		Position = UDim2.fromOffset(14, 64),
+		Position = UDim2.fromOffset(14, 46),
 		BackgroundTransparency = 1,
 		Text = "",
 		TextColor3 = PALETTE.muted,
@@ -1316,7 +1297,7 @@ function UI:_buildTravel(parent: Instance)
 	-- Destino ---------------------------------------------------------------
 	self._destSelector = self:_addSelector(frame, {
 		name = "TravelDest",
-		y = 88,
+		y = 70,
 		values = {},
 		index = 1,
 		format = function(value: string): string
@@ -1330,39 +1311,14 @@ function UI:_buildTravel(parent: Instance)
 		end,
 	})
 
-	-- SET HOME POINT: lista de islas del mar actual -------------------------
-	self._setHomeSelector = self:_addSelector(frame, {
-		name = "TravelSetHome",
-		y = 122,
-		values = { "__none__" },
-		index = 1,
-		format = function(value: string): string
-			if value == "__none__" then
-				return "SET HOME POINT: NO DISPONIBLE"
-			end
-			return "SET HOME POINT: " .. self:_travelIslandName(value)
-		end,
-	})
-
-	self._setHomeButton = self:_addSimpleButton(frame, {
-		name = "TravelSetHomeApply",
-		y = 154,
-		height = 26,
-		text = "FIJAR HOME EN ESTA ISLA",
-		textSize = 11,
-		onClick = function()
-			self:_onSetHomeClicked()
-		end,
-	})
-
 	-- Sliders de velocidad --------------------------------------------------
-	local initialWalk = if self._travel then self._travel:GetWalkSpeed() else 200
+	local initialWalk = if self._travel then self._travel:GetWalkSpeed() else 300
 	self._travelWalkSlider = self:_addSlider(frame, {
 		name = "TravelWalkSpeed",
-		y = 190,
-		title = "VELOCIDAD SIN BARCO (STUDS/S)",
+		y = 110,
+		title = "VELOCIDAD A PIE (MAX 350)",
 		min = 100,
-		max = 500,
+		max = 350,
 		value = initialWalk,
 		format = function(v: number): string
 			return string.format("%d studs/s", math.floor(v + 0.5))
@@ -1375,13 +1331,13 @@ function UI:_buildTravel(parent: Instance)
 		end,
 	})
 
-	local initialBoat = if self._travel then self._travel:GetBoatSpeed() else 350
+	local initialBoat = if self._travel then self._travel:GetBoatSpeed() else 450
 	self._travelBoatSlider = self:_addSlider(frame, {
 		name = "TravelBoatSpeed",
-		y = 244,
-		title = "VELOCIDAD EN BARCO (STUDS/S)",
+		y = 170,
+		title = "VELOCIDAD EN BARCO (MAX 450)",
 		min = 100,
-		max = 500,
+		max = 450,
 		value = initialBoat,
 		format = function(v: number): string
 			return string.format("%d studs/s", math.floor(v + 0.5))
@@ -1398,7 +1354,7 @@ function UI:_buildTravel(parent: Instance)
 	self._travelStatusLabel = create("TextLabel", {
 		Name = "TravelStatus",
 		Size = UDim2.new(1, -28, 0, 42),
-		Position = UDim2.fromOffset(14, 296),
+		Position = UDim2.fromOffset(14, 232),
 		BackgroundTransparency = 1,
 		Text = "",
 		TextColor3 = PALETTE.muted,
@@ -1413,7 +1369,7 @@ function UI:_buildTravel(parent: Instance)
 	-- Boton VIAJAR / DETENER ------------------------------------------------
 	self._travelGoButton, self._travelGoStroke = self:_addSimpleButton(frame, {
 		name = "TravelGo",
-		y = 346,
+		y = 284,
 		height = 34,
 		text = "VIAJAR",
 		textSize = 13,
@@ -1468,9 +1424,6 @@ function UI:_refreshTravelInfo()
 	if not self._travel then
 		return
 	end
-	if self._homeInfoLabel then
-		self._homeInfoLabel.Text = "HOME: " .. self._travel:GetHomeLabel()
-	end
 	if self._portalInfoLabel then
 		if self._travel:GetSea() == 3 then
 			self._portalInfoLabel.Text = "PORTALES: " .. self._travel:GetPortalSummary()
@@ -1503,64 +1456,6 @@ function UI:_refreshTravelSelectors()
 	if self._destSelector then
 		self._destSelector:setValues(ids, destIndex)
 	end
-
-	-- SET HOME POINT: solo islas del mar actual; Sea 1 no tiene Set Home Point.
-	local sea = travel:GetSea()
-	if self._setHomeSelector then
-		if sea == 1 then
-			self._setHomeSelector:setValues({ "__none__" }, 1)
-		else
-			local currentId = travel:CurrentIslandId()
-			local homeIndex = 1
-			for i, id in ipairs(ids) do
-				if id == currentId then
-					homeIndex = i
-					break
-				end
-			end
-			self._setHomeSelector:setValues(ids, homeIndex)
-		end
-	end
-	if self._setHomeButton then
-		if sea == 1 then
-			self._setHomeButton.Text = "SET HOME NO DISPONIBLE (SEA 1)"
-			self._setHomeButton.TextColor3 = PALETTE.muted
-		else
-			self._setHomeButton.Text = "FIJAR HOME EN ESTA ISLA"
-			self._setHomeButton.TextColor3 = PALETTE.text
-		end
-		self._setHomeButton.BackgroundColor3 = PALETTE.control
-	end
-end
-
-function UI:_showTravelNotice(text: string)
-	if self._travelStatusLabel then
-		self._travelStatusLabel.Text = tostring(text)
-		self._travelStatusLabel.TextColor3 = PALETTE.electric
-	end
-	self._travelNoticeUntil = os.clock() + 4
-end
-
-function UI:_onSetHomeClicked()
-	if self._destroyed or not self._travel then
-		return
-	end
-	if self._travel:IsRunning() then
-		self:_showTravelNotice("Deten el viaje antes de cambiar el HOME")
-		return
-	end
-	local selector = self._setHomeSelector
-	local value = selector and selector.values[selector.index]
-	if not value or value == "__none__" then
-		self:_showTravelNotice("No hay Set Home Point en Sea 1")
-		return
-	end
-	local _, message = self._travel:SetHomeHere(value)
-	self._travel:Refresh()
-	self:_refreshTravelInfo()
-	self:_refreshTravelSelectors()
-	self:_refreshTravelGoButton()
-	self:_showTravelNotice(message)
 end
 
 function UI:_refreshTravelGoButton()
@@ -1582,9 +1477,6 @@ function UI:_refreshTravelPreview()
 	if self._travel:IsRunning() then
 		return
 	end
-	if os.clock() < self._travelNoticeUntil then
-		return
-	end
 	self._travelStatusLabel.Text = self._travel:PlanPreview()
 	self._travelStatusLabel.TextColor3 = PALETTE.muted
 end
@@ -1593,7 +1485,6 @@ function UI:_onTravelStatus(text: string)
 	if self._destroyed then
 		return
 	end
-	self._travelNoticeUntil = 0
 	if self._travelStatusLabel then
 		self._travelStatusLabel.Text = text
 		self._travelStatusLabel.TextColor3 = if self._travel and self._travel:IsRunning() then PALETTE.electric else PALETTE.muted
