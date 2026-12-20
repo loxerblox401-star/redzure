@@ -53,7 +53,7 @@ local BOAT_EDGE_OVERHEAD = 0.6
 
 -- Nombres posibles del remoto BuyBoat (se prueban en orden hasta que aparezca
 -- un barco tuyo en workspace.Boats).
-local BOAT_NAMES = { "Dinghy", "PirateSloop", "Sloop", "PirateBasic", "Brigade", "PirateBrigade", "Guardian" }
+local BOAT_NAMES = { "Dinghy", "PirateSloop", "PirateBasic", "Sloop", "PirateBrigade", "Brigade", "Guardian" }
 
 local SEA_PLACE_IDS = {
 	[2753915549] = 1,
@@ -659,12 +659,19 @@ function Travel:_flyBoat(boat: any, toPos: Vector3, stopDistance: number): boole
 		end
 		return p.Position
 	end
+	-- Mueve el barco entero igual que otros scripts: CFrame directo en el
+	-- PrimaryPart y el resto de partes se desplazan lo mismo.
 	local function moveBoat(cframe: CFrame)
-		if type(boat.PivotTo) == "function" then
-			boat:PivotTo(cframe)
-		else
-			local p = boat.PrimaryPart or basePart
-			p.CFrame = cframe
+		local pivot = boat.PrimaryPart or basePart
+		if not pivot then
+			return
+		end
+		local delta = cframe.Position - pivot.Position
+		pivot.CFrame = cframe
+		for _, item in ipairs(boat:GetDescendants()) do
+			if item:IsA("BasePart") and item ~= pivot then
+				item.CFrame = item.CFrame + delta
+			end
 		end
 	end
 
