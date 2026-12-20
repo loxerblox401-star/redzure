@@ -1074,10 +1074,14 @@ function UI:_addSelector(parent: Instance, opts: any): any
 
 	function selector:refresh()
 		local value = self.values[self.index]
+		if value == nil then
+			self.label.Text = ""
+			return
+		end
 		if self.format then
 			self.label.Text = self.format(value)
 		else
-			self.label.Text = tostring(value or "")
+			self.label.Text = tostring(value)
 		end
 	end
 
