@@ -938,9 +938,22 @@ end
 -- Vuela con tu barco por encima del mar hasta `toPos`.
 function Travel:_flyBoat(boat: any, toPos: Vector3, stopDistance: number): boolean
 	stopDistance = stopDistance or STOP_DISTANCE
+	-- Desanclar antes de subir: sentarse con el root anclado falla.
+	local rootRef = self:_getRoot()
+	if rootRef then
+		pcall(function()
+			rootRef.Anchored = false
+		end)
+	end
 	if not self:_boardBoat(boat) then
 		self:_log("no se pudo subir al barco")
 		return false
+	end
+	local humanoidRef = self:_getHumanoid()
+	if humanoidRef then
+		pcall(function()
+			humanoidRef.Sit = true
+		end)
 	end
 
 	local seat = self:_boatSeat(boat)
@@ -1004,16 +1017,21 @@ function Travel:_flyBoat(boat: any, toPos: Vector3, stopDistance: number): boole
 		else
 			moveBoat(CFrame.new(newPos))
 		end
-		-- Con el personaje anclado, lo pegamos al asiento para que viaje
-		-- con el barco sin poder moverse.
+		-- Mantiene al personaje pegado al asiento y sentado; si se levanta,
+		-- lo vuelve a sentar.
 		local root = self:_getRoot()
-		if root and root.Anchored then
-			local currentSeat = self:_boatSeat(boat)
-			if currentSeat then
+		local currentSeat = self:_boatSeat(boat)
+		if root and currentSeat then
+			local humanoid = self:_getHumanoid()
+			if humanoid and not humanoid.Sit then
 				pcall(function()
-					root.CFrame = currentSeat.CFrame * CFrame.new(0, 3, 0)
+					currentSeat:Sit(humanoid)
+					humanoid.Sit = true
 				end)
 			end
+			pcall(function()
+				root.CFrame = currentSeat.CFrame * CFrame.new(0, 3, 0)
+			end)
 		end
 		RunService.Heartbeat:Wait()
 	end
@@ -1224,25 +1242,26 @@ function Travel:_boardBoat(boat: any): boolean
 	if not seat or not humanoid or not root then
 		return false
 	end
-	if humanoid.SeatPart == seat then
+	if humanoid.SeatPart == seat or humanoid.Sit then
 		return true
 	end
 
-	-- Para sentarse hace falta no estar anclado; se vuelve a anclar despues.
-	local wasAnchored = root.Anchored
+	-- Para sentarse hace falta no estar anclado. Se deja sin anclar durante
+	-- el viaje en barco (el asiento lo mantiene quieto).
 	pcall(function()
 		root.Anchored = false
 	end)
 	pcall(function()
+		humanoid.Jump = false
 		humanoid.Sit = false
 	end)
-	task.wait(0.05)
+	task.wait(0.1)
 
-	local deadline = os.clock() + 1.2
+	local deadline = os.clock() + 3.0
 	local seated = false
 	while self._running and not self._destroyed and os.clock() < deadline do
 		pcall(function()
-			root.CFrame = seat.CFrame
+			root.CFrame = seat.CFrame * CFrame.new(0, 3, 0)
 		end)
 		pcall(function()
 			seat:Sit(humanoid)
@@ -1250,25 +1269,13 @@ function Travel:_boardBoat(boat: any): boolean
 		pcall(function()
 			humanoid.Sit = true
 		end)
-		task.wait(0.05)
-		if humanoid.SeatPart == seat then
+		task.wait(0.1)
+		if humanoid.SeatPart == seat or humanoid.Sit then
 			seated = true
 			break
 		end
 	end
-	if seated then
-		pcall(function()
-			humanoid.Sit = true
-		end)
-		pcall(function()
-			root.Anchored = wasAnchored
-		end)
-		return true
-	end
-	pcall(function()
-		root.Anchored = wasAnchored
-	end)
-	return humanoid.SeatPart == seat
+	return seated
 end
 
 -- ---------------------------------------------------------------------------
