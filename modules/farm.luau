@@ -54,6 +54,7 @@ function Farm.Init(deps: any)
 	self._bringFruit = false
 	self._castleOnly = false
 	self._expMode = false
+	self._materials = false
 	self._range = FARM_RANGE
 
 	return self
@@ -162,6 +163,14 @@ end
 
 function Farm:GetExp(): boolean
 	return self._expMode
+end
+
+function Farm:SetMaterials(value: boolean)
+	self._materials = value == true
+end
+
+function Farm:GetMaterials(): boolean
+	return self._materials
 end
 
 function Farm:SetStatusListener(fn: any)
@@ -308,6 +317,30 @@ function Farm:_equipWeapon()
 	end
 end
 
+function Farm:_collectMaterials(root: BasePart)
+	if not self._materials then
+		return
+	end
+	local character = self:_getCharacter()
+	for _, obj in ipairs(workspace:GetDescendants()) do
+		if obj:IsA("Tool") then
+			local n = string.lower(obj.Name)
+			-- Materiales comunes en Blox Fruits (no frutas)
+			local isMaterial = n:find("bone") or n:find("leather") or n:find("metal")
+				or n:find("scrap") or n:find("egg") or n:find("fish")
+				or n:find("scale") or n:find("tooth") or n:find("horn")
+			if isMaterial and not n:find("fruit") then
+				local handle = obj:FindFirstChild("Handle") or obj.PrimaryPart
+				if handle and handle:IsA("BasePart") then
+					pcall(function()
+						handle.CFrame = root.CFrame * CFrame.new(0, 0, -4)
+					end)
+				end
+			end
+		end
+	end
+end
+
 function Farm:_bringFruits(root: BasePart)
 	if not self._bringFruit then
 		return
@@ -347,6 +380,9 @@ function Farm:_tick(): number
 		if self._bringFruit then
 			self:_bringFruits(root)
 		end
+		if self._materials then
+			self:_collectMaterials(root)
+		end
 		return 0.5
 	end
 
@@ -361,6 +397,9 @@ function Farm:_tick(): number
 
 	if self._bringFruit then
 		self:_bringFruits(root)
+	end
+	if self._materials then
+		self:_collectMaterials(root)
 	end
 
 	return 0.2

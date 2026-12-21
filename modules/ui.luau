@@ -120,6 +120,7 @@ function UI.Init(deps: any)
 	self._farmBringButton = nil
 	self._farmCastleButton = nil
 	self._farmExpButton = nil
+	self._farmMaterialsButton = nil
 	self._destSelector = nil
 	self._travelWalkSlider = nil
 	self._travelBoatSlider = nil
@@ -1190,7 +1191,7 @@ end
 function UI:_buildFarm(parent: Instance)
 	local frame = create("Frame", {
 		Name = "FarmWindow",
-		Size = UDim2.fromOffset(300, 300),
+		Size = UDim2.fromOffset(300, 340),
 		Position = UDim2.fromOffset(700, 60),
 		BackgroundColor3 = PALETTE.background,
 		BorderSizePixel = 0,
@@ -1338,11 +1339,27 @@ function UI:_buildFarm(parent: Instance)
 		end,
 	})
 
+	-- Materials toggle -----------------------------------------------------
+	self._farmMaterialsButton, _ = self:_addSimpleButton(frame, {
+		name = "FarmMaterials",
+		y = 246,
+		height = 28,
+		text = "MATERIALS: OFF",
+		textSize = 12,
+		onClick = function()
+			if self._farm then
+				local next = not self._farm:GetMaterials()
+				self._farm:SetMaterials(next)
+				self:_refreshFarmToggles()
+			end
+		end,
+	})
+
 	-- Estado ---------------------------------------------------------------
 	self._farmStatusLabel = create("TextLabel", {
 		Name = "FarmStatus",
 		Size = UDim2.new(1, -28, 0, 36),
-		Position = UDim2.fromOffset(14, 248),
+		Position = UDim2.fromOffset(14, 284),
 		BackgroundTransparency = 1,
 		Text = "",
 		TextColor3 = PALETTE.muted,
@@ -1769,6 +1786,10 @@ function UI:_refreshFarmToggles()
 	if self._farmExpButton then
 		self._farmExpButton.Text = if self._farm:GetExp() then "EXP: ON" else "EXP: OFF"
 		self._farmExpButton.BackgroundColor3 = if self._farm:GetExp() then PALETTE.crimson else PALETTE.control
+	end
+	if self._farmMaterialsButton then
+		self._farmMaterialsButton.Text = if self._farm:GetMaterials() then "MATERIALS: ON" else "MATERIALS: OFF"
+		self._farmMaterialsButton.BackgroundColor3 = if self._farm:GetMaterials() then PALETTE.crimson else PALETTE.control
 	end
 end
 
