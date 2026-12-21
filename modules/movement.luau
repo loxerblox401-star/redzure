@@ -21,15 +21,6 @@ local MIN_SPEED = 100
 local MAX_SPEED = 500
 local DEFAULT_SPEED = 16
 
--- Partes principales que se restauran al desactivar el noclip o destruir el módulo.
-local MAIN_PART_NAMES = {
-	HumanoidRootPart = true,
-	Torso = true,
-	UpperTorso = true,
-	LowerTorso = true,
-	Head = true,
-}
-
 local Movement = {}
 Movement.__index = Movement
 
@@ -53,6 +44,10 @@ function Movement.Init(deps: any)
 	self._connections = {}
 	self._steppedConnection = nil
 	self._humanoidConnection = nil
+	self._characterChildConnection = nil
+	self._characterDescendantConnection = nil
+	self._boundCharacter = nil
+	self._collisionStates = {}
 	self._humanoid = nil
 	self._targetSpeed = DEFAULT_SPEED
 	self._locked = false
@@ -95,11 +90,14 @@ function Movement:Toggle(state: any)
 				self:_setCollision(false)
 			end)
 		end
+		self:_watchCharacterParts()
 		self:_setCollision(false)
 	else
 		disconnect(self._steppedConnection)
 		self._steppedConnection = nil
-		self:_setCollision(true)
+		disconnect(self._characterDescendantConnection)
+		self._characterDescendantConnection = nil
+		self:_restoreCollision()
 	end
 end
 
@@ -128,7 +126,12 @@ function Movement:Destroy()
 	self._humanoidConnection = nil
 	self._humanoid = nil
 
-	self:_setCollision(true)
+	disconnect(self._characterChildConnection)
+	self._characterChildConnection = nil
+	disconnect(self._characterDescendantConnection)
+	self._characterDescendantConnection = nil
+	self:_restoreCollision()
+	self._boundCharacter = nil
 
 	self._player = nil
 end
@@ -207,11 +210,24 @@ function Movement:_bindCharacter(character: Model?)
 	if self._destroyed or not character then
 		return
 	end
+	if self._boundCharacter ~= character then
+		disconnect(self._characterChildConnection)
+		self._characterChildConnection = nil
+		disconnect(self._characterDescendantConnection)
+		self._characterDescendantConnection = nil
+		self:_restoreCollision()
+		self._boundCharacter = character
+	end
+	if self._noclip then
+		self:_watchCharacterParts()
+	end
 
 	local humanoid = character:FindFirstChildOfClass("Humanoid")
 	if humanoid then
+		disconnect(self._characterChildConnection)
+		self._characterChildConnection = nil
 		self._humanoid = humanoid
-					self._humanoidConnection = humanoid:GetPropertyChangedSignal("WalkSpeed"):Connect(function()
+		self._humanoidConnection = humanoid:GetPropertyChangedSignal("WalkSpeed"):Connect(function()
 			if self._destroyed or self._locked then
 				return
 			end
@@ -220,11 +236,48 @@ function Movement:_bindCharacter(character: Model?)
 			end
 		end)
 		humanoid.WalkSpeed = if self._locked then 0 else self._targetSpeed
+	elseif not self._characterChildConnection then
+		self._characterChildConnection = character.ChildAdded:Connect(function(child)
+			if child:IsA("Humanoid") and not self._destroyed and self:_getCharacter() == character then
+				self:_bindCharacter(character)
+			end
+		end)
 	end
 
 	if self._noclip then
 		self:_setCollision(false)
 	end
+end
+
+function Movement:_watchCharacterParts()
+	if self._characterDescendantConnection then
+		return
+	end
+	local character = self:_getCharacter()
+	if not character then
+		return
+	end
+	self._boundCharacter = character
+	self._characterDescendantConnection = character.DescendantAdded:Connect(function(descendant)
+		if self._destroyed or not self._noclip or not descendant:IsA("BasePart") then
+			return
+		end
+		if self._collisionStates[descendant] == nil then
+			self._collisionStates[descendant] = descendant.CanCollide
+		end
+		descendant.CanCollide = false
+	end)
+end
+
+function Movement:_restoreCollision()
+	for part, canCollide in pairs(self._collisionStates) do
+		if part and part.Parent then
+			pcall(function()
+				part.CanCollide = canCollide
+			end)
+		end
+	end
+	table.clear(self._collisionStates)
 end
 
 function Movement:_unbindHumanoid()
@@ -233,8 +286,7 @@ function Movement:_unbindHumanoid()
 	self._humanoid = nil
 end
 
--- canCollide = false: todas las BasePart del personaje.
--- canCollide = true: solo las partes principales (MAIN_PART_NAMES).
+-- Guarda el estado original de cada parte antes de desactivar sus colisiones.
 function Movement:_setCollision(canCollide: boolean)
 	local character = self:_getCharacter()
 	if not character then
@@ -244,13 +296,22 @@ function Movement:_setCollision(canCollide: boolean)
 	for _, descendant in ipairs(character:GetDescendants()) do
 		if descendant:IsA("BasePart") then
 			if canCollide then
-				if MAIN_PART_NAMES[descendant.Name] then
-					descendant.CanCollide = true
+				local original = self._collisionStates[descendant]
+				if original ~= nil then
+					descendant.CanCollide = original
+				end
+			elseif self._collisionStates[descendant] == nil then
+				self._collisionStates[descendant] = descendant.CanCollide
+				if descendant.CanCollide then
+					descendant.CanCollide = false
 				end
 			elseif descendant.CanCollide then
 				descendant.CanCollide = false
 			end
 		end
+	end
+	if canCollide then
+		table.clear(self._collisionStates)
 	end
 end
 

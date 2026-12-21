@@ -26,6 +26,7 @@ Framework cliente en Luau puro para Roblox (Blox Fruits). Módulos independiente
 - ui.luau: ventana principal + paneles TRAVEL y FARM.
 
 ## 4. Commits recientes
+- movement: conservar CanCollide original y enlazar Humanoid tardio al respawn (pendiente de commit; falta probar en vivo).
 - 38f4ada: fix travel bloqueo total.
 - 6a235aa: fix barco.
 - 7961ba0: feat travel inicial.
@@ -62,11 +63,14 @@ El usuario otorga permisos TOTALES de manipulación de su PC y archivos para est
 5. Iterar fixes.
 
 ## 10. Estado actual / pendiente
+- Movimiento: corregida restauracion de CanCollide para cada parte y piezas agregadas durante noclip; enlazado tardio del Humanoid al reaparecer. Falta validar en vivo.
 - Farm materials: HECHO (toggle MATERIALS en panel FARM, commit bcdc7b9).
 - Auto farm exp y castle con lógica real: pendiente (solo flags/filtro).
 - Refinar farm nearest (bring mob vs teleport): pendiente.
 - Probar bloqueo total y farm en vivo: parcial. Redzure cargó en Madium y la UI se vio en Blox Fruits; falta probar cada toggle.
 - IMPORTANTE: en Madium/Blox Fruits `game:HttpGet` y `game:HttpGetAsync` devuelven un Instance, no string. Usar `request({Url=..., Method="GET"}).Body`. `loader.lua` ya intenta `request` primero, por eso funciona.
+
+Última compilación local: Luau 0.751, 12 archivos `.luau`/`.lua` compilados correctamente.
 
 ## 11. Loader one-liner (funciona en Madium/Blox Fruits)
 ```lua
