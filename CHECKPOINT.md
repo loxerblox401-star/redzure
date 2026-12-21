@@ -102,3 +102,10 @@ Colocar un .lua en C:\Users\saulb\AppData\Local\Madium\AutoExecute para auto-car
 - Viaje: log anuncia llegada a Green Zone, pero la posición salta ~1,972 studs inmediatamente después de liberar el bloqueo y termina bajo el agua. La llegada no está validada por el servidor; requiere nueva prueba y ajuste del flujo de llegada.
 - Farm: alternaba `Running`/`Freefall`/`Landed` en cada ciclo porque reposicionaba el root 4 studs arriba del enemigo. Ahora lo coloca a un lado, a la altura del enemigo, y solo corrige posición si está a más de 2.5 studs del punto objetivo.
 - Validación en vivo pendiente: usuario volverá a ejecutar viaje y farm y compartirá el log nuevo.
+
+## 15. Farm por objetivo
+- Farm conserva un objetivo enemigo válido y elige el más cercano al morir o desaparecer el objetivo.
+- El personaje se ancla 25 studs sobre el enemigo; al desactivar farm o quedarse sin objetivos restaura el estado Anchored anterior.
+- `hits` usa el objetivo compartido con farm, y el modo gun orienta la cámara hacia él mientras se farmea.
+- EXP usa la búsqueda de enemigos más cercanos como ruta de farmeo de niveles; Castle mantiene el filtro de zona existente.
+- Pendiente probar en Madium: fijación/anclaje, cambio al siguiente enemigo, equipamiento y puntería gun. La skill indicada en AGENTS.md no está presente en `.opencode/skills/` local.

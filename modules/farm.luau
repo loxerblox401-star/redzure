@@ -23,6 +23,7 @@ local Players = game:GetService("Players")
 
 local FARM_RANGE = 2000
 local CASTLE_RADIUS = 600
+local FARM_HEIGHT = 25
 
 -- Centro aproximado del castillo (Sea 3). Ajustable si hace falta.
 local CASTLE_CENTER = Vector3.new(-5000, 50, -3000)
@@ -59,6 +60,9 @@ function Farm.Init(deps: any)
 	self._expMode = false
 	self._materials = false
 	self._range = FARM_RANGE
+	self._target = nil
+	self._anchoredRoot = nil
+	self._wasAnchored = nil
 
 	return self
 end
@@ -82,6 +86,19 @@ function Farm:Toggle(state: any)
 	if enabled then
 		if self._hits then
 			self._hits:SetRange(100)
+			if type(self._hits.SetTargetProvider) == "function" then
+				self._hits:SetTargetProvider(function()
+					local target = self._target
+					if not target or not target.Parent then
+						return nil
+					end
+					local targetHumanoid = target:FindFirstChildOfClass("Humanoid")
+					if not targetHumanoid or targetHumanoid.Health <= 0 then
+						return nil
+					end
+					return target
+				end)
+			end
 			self._hits:Toggle(true)
 		end
 		self:_setStatus("auto farm activado")
@@ -102,10 +119,27 @@ function Farm:Toggle(state: any)
 		end)
 	else
 		self._thread = nil
+		self:_releaseAnchor()
+		self._target = nil
+		if self._hits and type(self._hits.SetTargetProvider) == "function" then
+			self._hits:SetTargetProvider(nil)
+		end
 		if self._hits then
 			self._hits:Toggle(false)
 		end
 		self:_setStatus("auto farm desactivado")
+	end
+end
+
+function Farm:_releaseAnchor()
+	local root = self._anchoredRoot
+	local wasAnchored = self._wasAnchored
+	self._anchoredRoot = nil
+	self._wasAnchored = nil
+	if root and root.Parent then
+		pcall(function()
+			root.Anchored = wasAnchored == true
+		end)
 	end
 end
 
@@ -116,7 +150,12 @@ function Farm:Destroy()
 	self._destroyed = true
 	self._enabled = false
 	self._thread = nil
+	self:_releaseAnchor()
+	self._target = nil
 	if self._hits then
+		if type(self._hits.SetTargetProvider) == "function" then
+			self._hits:SetTargetProvider(nil)
+		end
 		self._hits:Toggle(false)
 	end
 	self._player = nil
@@ -393,8 +432,14 @@ function Farm:_tick(): number
 
 	self:_equipWeapon()
 
-	local mob, humanoid = self:_findNearestMob(character, root.Position)
+	local mob = self._target
+	local humanoid = if mob and mob.Parent then mob:FindFirstChildOfClass("Humanoid") else nil
+	if not humanoid or humanoid.Health <= 0 then
+		mob, humanoid = self:_findNearestMob(character, root.Position)
+		self._target = mob
+	end
 	if not mob or not humanoid then
+		self:_releaseAnchor()
 		self:_setStatus("sin mobs en rango")
 		if self._bringFruit then
 			self:_bringFruits(root)
@@ -407,17 +452,23 @@ function Farm:_tick(): number
 
 	local mobRoot = self:_getRoot(mob)
 	if mobRoot then
-		local offset = Vector3.new(root.Position.X - mobRoot.Position.X, 0, root.Position.Z - mobRoot.Position.Z)
-		if offset.Magnitude < 1 then
-			offset = Vector3.new(0, 0, 1)
-		else
-			offset = offset.Unit
+		if self._anchoredRoot ~= root then
+			self:_releaseAnchor()
+			self._anchoredRoot = root
+			self._wasAnchored = root.Anchored
 		end
-		local targetPosition = mobRoot.Position + offset * 4
-		if (root.Position - targetPosition).Magnitude > 2.5 then
-			pcall(function()
-				root.CFrame = CFrame.lookAt(targetPosition, mobRoot.Position)
-			end)
+		local targetPosition = mobRoot.Position + Vector3.new(0, FARM_HEIGHT, 0)
+		pcall(function()
+			root.Anchored = true
+			root.CFrame = CFrame.lookAt(targetPosition, mobRoot.Position)
+		end)
+		if self._weaponMode == "gun" then
+			local camera = workspace.CurrentCamera
+			if camera then
+				pcall(function()
+					camera.CFrame = CFrame.lookAt(camera.CFrame.Position, mobRoot.Position)
+				end)
+			end
 		end
 	end
 

@@ -117,6 +117,7 @@ function Hits.Init(deps: any)
 	self._stepIndex = 0
 	self._partIndex = 0
 	self._sessionLogged = false
+	self._targetProvider = nil
 
 	self._namecallHooked = false
 	self._originalNamecall = nil
@@ -219,6 +220,10 @@ end
 -- Permite que el modulo escriba sus mensajes en el registro del logger.
 function Hits:SetLogger(logger: any)
 	self._logger = logger
+end
+
+function Hits:SetTargetProvider(provider: any)
+	self._targetProvider = if type(provider) == "function" then provider else nil
 end
 
 -- ---------------------------------------------------------------------------
@@ -554,6 +559,15 @@ function Hits:_tick(): number
 	end
 
 	local mob, humanoid = self:_findNearestMob(character, root.Position)
+	if self._targetProvider then
+		local ok, target = pcall(self._targetProvider)
+		if ok and target and target.Parent then
+			local targetHumanoid = target:FindFirstChildOfClass("Humanoid")
+			if targetHumanoid and targetHumanoid.Health > 0 then
+				mob, humanoid = target, targetHumanoid
+			end
+		end
+	end
 	if not mob or not humanoid then
 		self:_log(string.format("sin mobs en rango (%d studs)", math.floor(self._range + 0.5)))
 		return 0.15
