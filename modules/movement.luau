@@ -8,8 +8,9 @@
 		Toggle(state)          Activa/desactiva el noclip (nil = invertir estado).
 		Destroy()              Restaura CanCollide y WalkSpeed (16) y desconecta todo.
 
-	Método público:
+	Métodos públicos:
 		SetWalkSpeed(speed)    Fija la velocidad (rango 100..500) y la mantiene fija.
+		SetLocked(locked)      Bloqueo temporal (viaje): velocidad 0 y no la pisa.
 		Al entrar al juego la velocidad queda en su valor por defecto (16).
 ]]
 
@@ -54,6 +55,7 @@ function Movement.Init(deps: any)
 	self._humanoidConnection = nil
 	self._humanoid = nil
 	self._targetSpeed = DEFAULT_SPEED
+	self._locked = false
 	self._noclip = false
 	self._destroyed = false
 
@@ -107,6 +109,7 @@ function Movement:Destroy()
 	end
 	self._destroyed = true
 	self._noclip = false
+	self._locked = false
 
 	disconnect(self._steppedConnection)
 	self._steppedConnection = nil
@@ -135,6 +138,7 @@ end
 -- ---------------------------------------------------------------------------
 
 -- Fija la velocidad en el rango 100..500 y la mantiene fija ante cambios externos.
+-- El valor por defecto (16) se acepta solo para volver a la velocidad inicial.
 function Movement:SetWalkSpeed(speed: number): number
 	if self._destroyed then
 		return self._targetSpeed
@@ -143,18 +147,47 @@ function Movement:SetWalkSpeed(speed: number): number
 		return self._targetSpeed
 	end
 
-	local clamped = math.clamp(math.floor(speed + 0.5), MIN_SPEED, MAX_SPEED)
+	local clamped
+	if math.floor(speed + 0.5) <= DEFAULT_SPEED then
+		clamped = DEFAULT_SPEED
+	else
+		clamped = math.clamp(math.floor(speed + 0.5), MIN_SPEED, MAX_SPEED)
+	end
 	self._targetSpeed = clamped
 
 	if not self._humanoid or not self._humanoid.Parent then
 		self:_bindCharacter(self:_getCharacter())
 	end
 
-	if self._humanoid then
+	if self._humanoid and not self._locked then
 		self._humanoid.WalkSpeed = clamped
 	end
 
 	return clamped
+end
+
+-- Bloqueo temporal (lo usa travel): deja la velocidad en 0 y evita que el
+-- listener de WalkSpeed la vuelva a subir. Al desbloquear restaura el objetivo.
+function Movement:SetLocked(locked: boolean)
+	if self._destroyed then
+		return
+	end
+	locked = locked == true
+	if locked == self._locked then
+		return
+	end
+	self._locked = locked
+
+	if not self._humanoid or not self._humanoid.Parent then
+		self:_bindCharacter(self:_getCharacter())
+	end
+	if self._humanoid then
+		self._humanoid.WalkSpeed = if locked then 0 else self._targetSpeed
+	end
+end
+
+function Movement:IsLocked(): boolean
+	return self._locked
 end
 
 -- ---------------------------------------------------------------------------
@@ -178,15 +211,15 @@ function Movement:_bindCharacter(character: Model?)
 	local humanoid = character:FindFirstChildOfClass("Humanoid")
 	if humanoid then
 		self._humanoid = humanoid
-		self._humanoidConnection = humanoid:GetPropertyChangedSignal("WalkSpeed"):Connect(function()
-			if self._destroyed then
+					self._humanoidConnection = humanoid:GetPropertyChangedSignal("WalkSpeed"):Connect(function()
+			if self._destroyed or self._locked then
 				return
 			end
 			if humanoid.WalkSpeed ~= self._targetSpeed then
 				humanoid.WalkSpeed = self._targetSpeed
 			end
 		end)
-		humanoid.WalkSpeed = self._targetSpeed
+		humanoid.WalkSpeed = if self._locked then 0 else self._targetSpeed
 	end
 
 	if self._noclip then

@@ -180,7 +180,7 @@ function Redzure:_startCore()
 	self._logger = logger
 	hits:SetLogger(logger)
 
-	local travel = Travel.Init({ player = Players.LocalPlayer, logger = logger })
+	local travel = Travel.Init({ player = Players.LocalPlayer, logger = logger, movement = movement })
 	self._travel = travel
 
 	local ui = UIModule.Init({

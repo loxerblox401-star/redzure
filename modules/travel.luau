@@ -16,8 +16,10 @@
 		  Mansion/Floating Turtle, Hydra y Tiki Outpost). Detecta el
 		  teletransporte y sigue la ruta desde el nuevo punto.
 		- Mientras dura el viaje se bloquea el movimiento por completo:
-		  HumanoidRootPart anclado, controles desactivados, velocidad y salto
-		  en 0, y noclip total (sin colisiones) para evitar obstaculos.
+		  HumanoidRootPart anclado, controles desactivados, LocalScripts del
+		  juego desactivados (sin teclas, dashes, soru ni habilidades),
+		  herramientas desequipadas, velocidad y salto en 0, y noclip total
+		  (sin colisiones) para evitar obstaculos.
 
 	Ciclo de vida (AGENTS.md):
 		Init(deps)      deps.player y deps.logger son opcionales.
@@ -172,6 +174,11 @@ function Travel.Init(deps: any)
 	self._savedMove = nil
 	self._savedCollide = nil
 	self._controls = nil
+	self._movement = deps.movement
+	self._disabledScripts = nil
+	self._toolConnection = nil
+	self._blockAt = 0
+	self._inBoat = false
 	self._portalsCache = nil
 	self._portalsAt = nil
 
@@ -564,9 +571,154 @@ function Travel:_blockMovement()
 			end
 		end
 	end
+
+	self._inBoat = false
+	self._blockAt = 0
+	if self._movement and type(self._movement.SetLocked) == "function" then
+		pcall(function()
+			self._movement:SetLocked(true)
+		end)
+	end
+	self:_lockScripts()
+	self:_watchTools()
+	self:_applyBlock()
+end
+
+-- Contenedores donde viven los LocalScripts del juego (input, habilidades).
+function Travel:_collectScriptRoots(): { any }
+	local player = self._player
+	local roots = {}
+	if not player then
+		return roots
+	end
+	local function add(container: any)
+		if container then
+			table.insert(roots, container)
+		end
+	end
+	add(player:FindFirstChild("PlayerScripts"))
+	add(player:FindFirstChild("PlayerGui"))
+	add(player:FindFirstChild("Backpack"))
+	add(player:FindFirstChildOfClass("Backpack"))
+	local character = self:_getCharacter()
+	if character then
+		add(character)
+		for _, child in ipairs(character:GetChildren()) do
+			if child:IsA("Tool") then
+				add(child)
+			end
+		end
+	end
+	return roots
+end
+
+-- Desactiva los LocalScripts del juego durante el viaje: sin input no hay
+-- dashes, soru, teletransportes ni habilidades por teclas.
+function Travel:_lockScripts()
+	if not self._disabledScripts then
+		self._disabledScripts = {}
+	end
+	for _, root in ipairs(self:_collectScriptRoots()) do
+		local ok, list = pcall(function()
+			return root:GetDescendants()
+		end)
+		if ok and type(list) == "table" then
+			for _, item in ipairs(list) do
+				if item:IsA("LocalScript") and self._disabledScripts[item] == nil then
+					self._disabledScripts[item] = item.Disabled
+					pcall(function()
+						item.Disabled = true
+					end)
+				end
+			end
+		end
+	end
+end
+
+function Travel:_unlockScripts()
+	local saved = self._disabledScripts
+	self._disabledScripts = nil
+	if not saved then
+		return
+	end
+	for script, wasDisabled in pairs(saved) do
+		if script and script.Parent then
+			pcall(function()
+				script.Disabled = wasDisabled == true
+			end)
+		end
+	end
+end
+
+-- Si el jugador equipa una herramienta durante el viaje, la desequipa.
+function Travel:_watchTools()
+	if self._toolConnection then
+		return
+	end
+	local character = self:_getCharacter()
+	local humanoid = self:_getHumanoid()
+	if not character or not humanoid then
+		return
+	end
+	self._toolConnection = character.ChildAdded:Connect(function(child)
+		if not self._running or self._destroyed then
+			return
+		end
+		if child:IsA("Tool") then
+			task.defer(function()
+				if self._running and not self._destroyed then
+					pcall(function()
+						humanoid:UnequipTools()
+					end)
+				end
+			end)
+		end
+	end)
+end
+
+-- Refuerza el bloqueo durante el viaje (se llama en cada bucle de vuelo).
+function Travel:_applyBlock()
+	if self._destroyed or not self._running then
+		return
+	end
+	local character = self:_getCharacter()
+	local humanoid = self:_getHumanoid()
+	local root = self:_getRoot()
+	if humanoid then
+		pcall(function()
+			humanoid.WalkSpeed = 0
+			humanoid.JumpPower = 0
+			humanoid.JumpHeight = 0
+			humanoid.Jump = false
+		end)
+		if character and character:FindFirstChildOfClass("Tool") then
+			pcall(function()
+				humanoid:UnequipTools()
+			end)
+		end
+	end
+	if root and not self._inBoat then
+		pcall(function()
+			root.Anchored = true
+		end)
+	end
+	local now = os.clock()
+	if now - (self._blockAt or 0) >= 0.3 then
+		self._blockAt = now
+		self:_lockScripts()
+		self:_watchTools()
+	end
 end
 
 function Travel:_restoreMovement()
+	self:_unlockScripts()
+	if self._toolConnection then
+		pcall(function()
+			self._toolConnection:Disconnect()
+		end)
+		self._toolConnection = nil
+	end
+	self._inBoat = false
 	local saved = self._savedMove
 	self._savedMove = nil
 	local humanoid = self:_getHumanoid()
@@ -603,6 +755,12 @@ function Travel:_restoreMovement()
 			controls.module:Enable()
 		end)
 	end
+
+	if self._movement and type(self._movement.SetLocked) == "function" then
+		pcall(function()
+			self._movement:SetLocked(false)
+		end)
+	end
 end
 
 -- Espera a que el personaje sea teletransportado (salto grande de posicion).
@@ -613,6 +771,7 @@ function Travel:_waitTeleport(origin: Vector3, timeout: number): (boolean, Vecto
 		if not root then
 			return false, nil
 		end
+		self:_applyBlock()
 		local pos = root.Position
 		if (pos - origin).Magnitude > 500 then
 			self:_log("teletransporte detectado")
@@ -891,6 +1050,7 @@ function Travel:_flyAir(toPos: Vector3, stopDistance: number): boolean
 	local lastPos = root.Position
 
 	while self._running and not self._destroyed do
+		self:_applyBlock()
 		root = self:_getRoot()
 		if not root then
 			return false
@@ -938,6 +1098,7 @@ end
 -- Vuela con tu barco por encima del mar hasta `toPos`.
 function Travel:_flyBoat(boat: any, toPos: Vector3, stopDistance: number): boolean
 	stopDistance = stopDistance or STOP_DISTANCE
+	self._inBoat = true
 	-- Desanclar antes de subir: sentarse con el root anclado falla.
 	local rootRef = self:_getRoot()
 	if rootRef then
@@ -946,6 +1107,7 @@ function Travel:_flyBoat(boat: any, toPos: Vector3, stopDistance: number): boole
 		end)
 	end
 	if not self:_boardBoat(boat) then
+		self._inBoat = false
 		self:_log("no se pudo subir al barco")
 		return false
 	end
@@ -994,6 +1156,7 @@ function Travel:_flyBoat(boat: any, toPos: Vector3, stopDistance: number): boole
 	local arrived = false
 
 	while self._running and not self._destroyed do
+		self:_applyBlock()
 		local position = getPos()
 		if not position then
 			break
@@ -1036,6 +1199,7 @@ function Travel:_flyBoat(boat: any, toPos: Vector3, stopDistance: number): boole
 		RunService.Heartbeat:Wait()
 	end
 
+	self._inBoat = false
 	if arrived and self._running and not self._destroyed then
 		-- Se baja del barco y deja al personaje en la isla.
 		local root = self:_getRoot()
@@ -1260,6 +1424,7 @@ function Travel:_boardBoat(boat: any): boolean
 	local deadline = os.clock() + 3.0
 	local seated = false
 	while self._running and not self._destroyed and os.clock() < deadline do
+		self:_applyBlock()
 		pcall(function()
 			root.CFrame = seat.CFrame * CFrame.new(0, 3, 0)
 		end)
