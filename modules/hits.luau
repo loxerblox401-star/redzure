@@ -664,7 +664,7 @@ function Hits:_tick(): number
 		self:_log(string.format("golpeando a %s (paso %d, parte %s)", stillMob.Name, attack.step, hitPart.Name))
 	end
 	local okHit, errHit = pcall(function()
-		self._registerHit:FireServer(hitPart, {}, nil, session)
+		self._registerHit:FireServer(hitPart, { { stillMob, hitPart } }, nil, session)
 	end)
 	if not okHit then
 		self:_log("RegisterHit fallo: " .. tostring(errHit))

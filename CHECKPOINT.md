@@ -114,3 +114,5 @@ Colocar un .lua en C:\Users\saulb\AppData\Local\Madium\AutoExecute para auto-car
 - Logger ya no descarta `RE/RegisterHit`, así el siguiente registro muestra los argumentos de golpe enviados.
 - Farm registra cambios de objetivo, vida (incluido derrotado) y una muestra por segundo con objetivo/HP/distancia/anclaje/modo/arma.
 - Estas conexiones se desconectan al cambiar objetivo, apagar farm o destruir el módulo.
+- Log Redzure (24.5 s): con Factory Staff el anclaje y distancia de 25 studs son correctos; un objetivo murió y otorgó 31,507 EXP. El objetivo siguiente se mantuvo en 7400 HP pese a ataques enviados.
+- Comparado con el log Night Hub, Redzure mandaba `{}` como lista secundaria de `RE/RegisterHit`; Night Hub mandó pares `{Model, Part}`. Redzure ahora envía un solo par para el objetivo actual por golpe. Compilar y validar esta corrección en vivo antes de asumir que el segundo objetivo ya funciona.
