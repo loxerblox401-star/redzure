@@ -29,6 +29,10 @@ local function getGlobalEnv(): any
 	return _G
 end
 local GLOBAL_ENV = getGlobalEnv()
+local requestedRef = GLOBAL_ENV.RedzureRepoRef
+if type(requestedRef) == "string" and requestedRef ~= "" then
+	REPO_REF = requestedRef
+end
 
 -- Adaptadores del entorno ---------------------------------------------------
 

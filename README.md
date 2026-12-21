@@ -28,11 +28,15 @@ docs/night-hub/        Recopilación de estudio de Night Hub (contexto y remotos
    ```
 3. Ejecuta `loader.lua` en un entorno que permita `loadstring` y HTTP.
 
-One-liner recomendado (usa `request`; en algunos clientes `game:HttpGet` devuelve un Instance):
+Loader recomendado (resuelve el ultimo SHA y descarga todo desde una URL inmutable para saltarse el cache de la rama `main`):
 
 ```lua
-local u = "https://raw.githubusercontent.com/loxerblox401-star/redzure/main/loader.lua?v=" .. os.time()
+local api = request({Url = "https://api.github.com/repos/loxerblox401-star/redzure/commits/main", Method = "GET"})
+local sha = game:GetService("HttpService"):JSONDecode(api.Body).sha
+getgenv().RedzureRepoRef = sha
+local u = "https://raw.githubusercontent.com/loxerblox401-star/redzure/" .. sha .. "/loader.lua"
 local r = request({Url = u, Method = "GET"})
+assert(type(r.Body) == "string", "No se pudo descargar loader.lua")
 loadstring(r.Body)()
 ```
 

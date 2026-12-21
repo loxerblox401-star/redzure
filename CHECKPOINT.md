@@ -26,6 +26,7 @@ Framework cliente en Luau puro para Roblox (Blox Fruits). Módulos independiente
 - ui.luau: ventana principal + paneles TRAVEL y FARM.
 
 ## 4. Commits recientes
+- loader: resolver SHA por GitHub API y usarlo para todas las descargas (sin cache de `main`; pendiente de commit).
 - polish ui: consola Redzure con cards, header de marca, paleta por capas y estados hover/activos (pendiente de commit; falta captura en vivo).
 - revision log Madium: limitar objetivos a `workspace.Enemies`, filtrar NPCs de servicio y respetar cooldown minimo de combo (pendiente de commit; sin re-prueba en vivo).
 - movement: conservar CanCollide original y enlazar Humanoid tardio al respawn (pendiente de commit; falta probar en vivo).
@@ -78,8 +79,12 @@ El usuario otorga permisos TOTALES de manipulación de su PC y archivos para est
 
 ## 11. Loader one-liner (funciona en Madium/Blox Fruits)
 ```lua
-local u = "https://raw.githubusercontent.com/loxerblox401-star/redzure/main/loader.lua?v=" .. os.time()
+local api = request({Url = "https://api.github.com/repos/loxerblox401-star/redzure/commits/main", Method = "GET"})
+local sha = game:GetService("HttpService"):JSONDecode(api.Body).sha
+getgenv().RedzureRepoRef = sha
+local u = "https://raw.githubusercontent.com/loxerblox401-star/redzure/" .. sha .. "/loader.lua"
 local r = request({Url = u, Method = "GET"})
+assert(type(r.Body) == "string", "No se pudo descargar loader.lua")
 loadstring(r.Body)()
 ```
 
