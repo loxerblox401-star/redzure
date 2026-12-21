@@ -9,14 +9,16 @@
 		Destroy()              Restaura CanCollide y WalkSpeed (16) y desconecta todo.
 
 	Método público:
-		SetWalkSpeed(speed)    Fija la velocidad (rango 16..250) y la mantiene fija.
+		SetWalkSpeed(speed)    Fija la velocidad (rango 100..500) y la mantiene fija.
+		Al entrar al juego la velocidad queda en su valor por defecto (16).
 ]]
 
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 
-local MIN_SPEED = 16
-local MAX_SPEED = 250
+local MIN_SPEED = 100
+local MAX_SPEED = 500
+local DEFAULT_SPEED = 16
 
 -- Partes principales que se restauran al desactivar el noclip o destruir el módulo.
 local MAIN_PART_NAMES = {
@@ -51,7 +53,7 @@ function Movement.Init(deps: any)
 	self._steppedConnection = nil
 	self._humanoidConnection = nil
 	self._humanoid = nil
-	self._targetSpeed = MIN_SPEED
+	self._targetSpeed = DEFAULT_SPEED
 	self._noclip = false
 	self._destroyed = false
 
@@ -115,9 +117,9 @@ function Movement:Destroy()
 	table.clear(self._connections)
 
 	-- Restaura la velocidad a 16 (el objetivo primero evita que el handler la repita).
-	self._targetSpeed = MIN_SPEED
+	self._targetSpeed = DEFAULT_SPEED
 	if self._humanoid then
-		self._humanoid.WalkSpeed = MIN_SPEED
+		self._humanoid.WalkSpeed = DEFAULT_SPEED
 	end
 	disconnect(self._humanoidConnection)
 	self._humanoidConnection = nil
@@ -132,7 +134,7 @@ end
 -- Velocidad
 -- ---------------------------------------------------------------------------
 
--- Fija la velocidad en el rango 16..250 y la mantiene fija ante cambios externos.
+-- Fija la velocidad en el rango 100..500 y la mantiene fija ante cambios externos.
 function Movement:SetWalkSpeed(speed: number): number
 	if self._destroyed then
 		return self._targetSpeed

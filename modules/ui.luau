@@ -6,7 +6,7 @@
 
 	Contenido:
 		- Botón Noclip ON/OFF  -> movement:Toggle(state)
-		- Slider de velocidad  -> movement:SetWalkSpeed(16..250)
+		- Slider de velocidad  -> movement:SetWalkSpeed(100..500)
 		- Botón Hit Near ON/OFF -> hits:Toggle(state)
 		- Slider de rango      -> hits:SetRange(5..100)
 		- Slider de delay      -> hits:SetDelay(0.05..2)
@@ -33,8 +33,8 @@ local PALETTE = {
 	electric = Color3.fromRGB(0, 180, 216), -- #00B4D8
 }
 
-local MIN_SPEED = 16
-local MAX_SPEED = 250
+local MIN_SPEED = 100
+local MAX_SPEED = 500
 local DEFAULT_SPEED = 16
 
 local UI = {}
@@ -99,7 +99,7 @@ function UI.Init(deps: any)
 	self._dragMoveConnection = nil
 	self._dragEndConnection = nil
 	self._dragOnChanged = nil
-	self._speed = DEFAULT_SPEED
+	self._speed = MIN_SPEED
 	self._noclip = false
 	self._hitNear = false
 	self._visible = true
@@ -125,7 +125,12 @@ function UI.Init(deps: any)
 	self:_build()
 	self:_refreshNoclipButton()
 	self:_refreshHitButton()
-	self:_applySpeed(self._speed)
+	-- Al entrar: velocidad por defecto del juego (16); el slider parte en 100
+	-- y solo aplica cuando el usuario lo mueve.
+	if self._movement then
+		self._movement:SetWalkSpeed(DEFAULT_SPEED)
+	end
+	self:_applySpeedVisual(self._speed)
 	if self._hits then
 		self._hits:SetRange(if self._rangeSlider then self._rangeSlider.value else 25)
 		self._hits:SetDelay(if self._delaySlider then self._delaySlider.value else 0.1)
@@ -899,7 +904,7 @@ function UI:_onToggleClicked()
 	self:_refreshNoclipButton()
 end
 
-function UI:_applySpeed(value: number)
+function UI:_applySpeedVisual(value: number)
 	value = math.clamp(math.floor(value + 0.5), MIN_SPEED, MAX_SPEED)
 	self._speed = value
 
@@ -914,9 +919,12 @@ function UI:_applySpeed(value: number)
 	if self._sliderKnob then
 		self._sliderKnob.Position = UDim2.new(ratio, 0, 0.5, 0)
 	end
+end
 
+function UI:_applySpeed(value: number)
+	self:_applySpeedVisual(value)
 	if self._movement then
-		self._movement:SetWalkSpeed(value)
+		self._movement:SetWalkSpeed(self._speed)
 	end
 end
 
@@ -1305,9 +1313,9 @@ function UI:_buildTravel(parent: Instance)
 	self._travelWalkSlider = self:_addSlider(frame, {
 		name = "TravelWalkSpeed",
 		y = 110,
-		title = "VELOCIDAD A PIE (MAX 350)",
+		title = "VELOCIDAD A PIE (100-500)",
 		min = 100,
-		max = 350,
+		max = 500,
 		value = initialWalk,
 		format = function(v: number): string
 			return string.format("%d studs/s", math.floor(v + 0.5))
@@ -1320,13 +1328,13 @@ function UI:_buildTravel(parent: Instance)
 		end,
 	})
 
-	local initialBoat = if self._travel then self._travel:GetBoatSpeed() else 450
+	local initialBoat = if self._travel then self._travel:GetBoatSpeed() else 500
 	self._travelBoatSlider = self:_addSlider(frame, {
 		name = "TravelBoatSpeed",
 		y = 170,
-		title = "VELOCIDAD EN BARCO (MAX 450)",
+		title = "VELOCIDAD EN BARCO (100-500)",
 		min = 100,
-		max = 450,
+		max = 500,
 		value = initialBoat,
 		format = function(v: number): string
 			return string.format("%d studs/s", math.floor(v + 0.5))

@@ -7,13 +7,17 @@
 	Reglas de viaje:
 		- Nunca se viaja a nivel del agua (el agua mata). Siempre se va por el
 		  aire, por encima del mar.
-		- Si tienes un barco cerca: lo usas y vuelas con el (velocidad max 450).
+		- Si tienes un barco cerca: lo usas y vuelas con el (velocidad max 500).
 		- Si no tienes barco:
 			- Si el destino esta mas lejos que el Boat Dealer mas cercano: vas
 			  volando al dealer, compras un barco y vuelas con el al destino.
-			- Si no, vas volando directo al destino (velocidad max 350).
-		- Mientras dura el viaje se bloquea el movimiento del personaje
-		  (WalkSpeed / salto en 0) para que el jugador no interfiera.
+			- Si no, vas volando directo al destino (velocidad max 500).
+		- En el Mar 3, si conviene, usa los portales rapidos (Castle on the Sea,
+		  Mansion/Floating Turtle, Hydra y Tiki Outpost). Detecta el
+		  teletransporte y sigue la ruta desde el nuevo punto.
+		- Mientras dura el viaje se bloquea el movimiento por completo:
+		  HumanoidRootPart anclado, controles desactivados, velocidad y salto
+		  en 0, y noclip total (sin colisiones) para evitar obstaculos.
 
 	Ciclo de vida (AGENTS.md):
 		Init(deps)      deps.player y deps.logger son opcionales.
@@ -26,7 +30,7 @@
 		GetIslands()                     Lista de islas del mar actual { id, name, pos }.
 		CurrentIslandId()                Isla mas cercana al personaje.
 		Refresh()                        Vuelve a detectar el mar.
-		SetWalkSpeed(n) / SetBoatSpeed(n)    Velocidad: a pie 100..350, barco 100..450.
+		SetWalkSpeed(n) / SetBoatSpeed(n)    Velocidad: a pie 100..500, barco 100..500.
 		PlanPreview()                    Texto con la ruta optima (para la UI).
 		SetStatusListener(fn)            fn(texto) cuando cambia el estado.
 		IsRunning() / GetStatus()
@@ -37,10 +41,10 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 
 local MIN_SPEED = 100
-local MAX_WALK_SPEED = 350
-local MAX_BOAT_SPEED = 450
+local MAX_WALK_SPEED = 500
+local MAX_BOAT_SPEED = 500
 local DEFAULT_WALK_SPEED = 300
-local DEFAULT_BOAT_SPEED = 450
+local DEFAULT_BOAT_SPEED = 500
 
 local STOP_DISTANCE = 10
 local DEALER_STOP_DISTANCE = 10
@@ -53,7 +57,9 @@ local BOAT_EDGE_OVERHEAD = 0.6
 
 -- Nombres posibles del remoto BuyBoat (se prueban en orden hasta que aparezca
 -- un barco tuyo en workspace.Boats).
-local BOAT_NAMES = { "Dinghy", "PirateSloop", "PirateBasic", "Sloop", "PirateBrigade", "Brigade", "Guardian" }
+-- "Brigade" es el nombre que compra Night Hub ($600) y el que el juego
+-- acepta; se prueba primero y luego otros por si acaso.
+local BOAT_NAMES = { "Brigade", "PirateBrigade", "Dinghy", "PirateSloop", "PirateBasic", "Sloop", "Guardian" }
 
 local SEA_PLACE_IDS = {
 	[2753915549] = 1,
@@ -115,6 +121,25 @@ for sea, list in pairs(ISLANDS) do
 	end
 end
 
+-- Portales rapidos del Mar 3 (requieren derrotar a rip_indra para Castle <->
+-- Mansion/Hydra, y a Tyrant of the Skies para Castle <-> Tiki Outpost).
+-- Posiciones aproximadas de respaldo; primero se buscan las partes reales
+-- llamadas "Portal" cerca de cada isla.
+local PORTAL_KEYWORDS = {
+	floating_turtle = { "mansion", "turtle" },
+	hydra = { "hydra" },
+	tiki_outpost = { "tiki" },
+	castle = { "castle" },
+}
+local PORTAL_FALLBACK = {
+	castle = Vector3.new(-5050, 330, -3150),
+	floating_turtle = Vector3.new(-12460, 385, -7550),
+	hydra = Vector3.new(5750, 620, -280),
+	tiki_outpost = Vector3.new(-16200, 20, 420),
+}
+local PORTAL_WAIT = 8.0
+local PORTAL_ENTRY = 6
+
 local Travel = {}
 Travel.__index = Travel
 Travel.MIN_SPEED = MIN_SPEED
@@ -145,6 +170,10 @@ function Travel.Init(deps: any)
 	self._running = false
 	self._thread = nil
 	self._savedMove = nil
+	self._savedCollide = nil
+	self._controls = nil
+	self._portalsCache = nil
+	self._portalsAt = nil
 
 	self._commF = nil
 	self._dealersCache = nil
@@ -327,7 +356,9 @@ end
 -- ---------------------------------------------------------------------------
 
 local function stepLabel(step: any): string
-	if step.method == "boat" then
+	if step.usePortal then
+		return "PORTAL"
+	elseif step.method == "boat" then
 		return if step.viaDealer then "BARCO (COMPRAR)" else "BARCO"
 	end
 	return "AIRE"
@@ -434,6 +465,27 @@ function Travel:_buildPlan(): (any, string?)
 		bestCost = cost
 	end
 
+	-- Opcion 2 (Mar 3): ruta con portales rapidos si es mas rapida.
+	if self._sea == 3 and PORTAL_FALLBACK[dest.id] then
+		local portalIslands = { castle = true, floating_turtle = true, hydra = true, tiki_outpost = true }
+		local startId = self:_nearestIslandId(startPos)
+		if startId and startId ~= dest.id and portalIslands[startId] then
+			local portalStep = {
+				type = "travel",
+				method = "portal",
+				usePortal = true,
+				toPos = dest.pos,
+				toIsland = dest.id,
+				distance = (dest.pos - startPos).Magnitude,
+			}
+			local portalCost = portalStep.distance / self._walkSpeed + 4.0
+			if portalCost < bestCost then
+				bestSteps = { portalStep }
+				bestCost = portalCost
+			end
+		end
+	end
+
 	if not bestSteps then
 		return nil, "sin ruta disponible"
 	end
@@ -445,41 +497,264 @@ end
 -- Ejecucion del viaje
 -- ---------------------------------------------------------------------------
 
--- Bloquea el movimiento del personaje mientras dura el viaje.
+-- Bloquea el movimiento por completo mientras dura el viaje:
+-- ancla el HumanoidRootPart (mata dashes, soru, saltos y habilidades que
+-- muevan el cuerpo), desactiva controles, pone velocidad/salto en 0 y
+-- activa noclip total (CanCollide = false en todo el personaje).
 function Travel:_blockMovement()
 	local humanoid = self:_getHumanoid()
-	if not humanoid then
-		return
-	end
-	if not self._savedMove then
+	local root = self:_getRoot()
+	if humanoid and not self._savedMove then
 		self._savedMove = {
 			walkSpeed = humanoid.WalkSpeed,
 			jumpPower = humanoid.JumpPower,
 			jumpHeight = humanoid.JumpHeight,
 		}
 	end
-	pcall(function()
-		humanoid.WalkSpeed = 0
-		humanoid.JumpPower = 0
-		humanoid.JumpHeight = 0
-	end)
+	if humanoid then
+		pcall(function()
+			humanoid.WalkSpeed = 0
+			humanoid.JumpPower = 0
+			humanoid.JumpHeight = 0
+		end)
+	end
+	if root and not self._savedMove then
+		self._savedMove = { walkSpeed = 16, jumpPower = 50, jumpHeight = 0, anchored = root.Anchored }
+	elseif root and self._savedMove and self._savedMove.anchored == nil then
+		self._savedMove.anchored = root.Anchored
+	end
+	if root then
+		pcall(function()
+			root.Anchored = true
+		end)
+	end
+
+	-- Noclip total: guarda CanCollide de las partes del personaje.
+	local character = self:_getCharacter()
+	if character and not self._savedCollide then
+		self._savedCollide = {}
+		for _, part in ipairs(character:GetDescendants()) do
+			if part:IsA("BasePart") then
+				table.insert(self._savedCollide, { part = part, collide = part.CanCollide })
+				pcall(function()
+					part.CanCollide = false
+				end)
+			end
+		end
+	end
+
+	-- Desactiva los controles del jugador (teclas de mover, salto, etc.).
+	if not self._controls then
+		self._controls = { module = nil }
+		local player = self._player
+		local scripts = player and player:FindFirstChild("PlayerScripts")
+		local playerModule = scripts and scripts:FindFirstChild("PlayerModule")
+		if playerModule and type(require) == "function" then
+			local ok, module = pcall(require, playerModule)
+			if ok and module and type(module.GetControls) == "function" then
+				local okC, controls = pcall(function()
+					return module:GetControls()
+				end)
+				if okC and controls then
+					self._controls.module = controls
+					pcall(function()
+						controls:Disable()
+					end)
+				end
+			end
+		end
+	end
 end
 
 function Travel:_restoreMovement()
 	local saved = self._savedMove
 	self._savedMove = nil
-	if not saved then
-		return
-	end
 	local humanoid = self:_getHumanoid()
-	if not humanoid then
-		return
+	local root = self:_getRoot()
+	if humanoid and saved then
+		pcall(function()
+			humanoid.WalkSpeed = saved.walkSpeed
+			humanoid.JumpPower = saved.jumpPower
+			humanoid.JumpHeight = saved.jumpHeight
+		end)
 	end
-	pcall(function()
-		humanoid.WalkSpeed = saved.walkSpeed
-		humanoid.JumpPower = saved.jumpPower
-		humanoid.JumpHeight = saved.jumpHeight
-	end)
+	if root and saved then
+		pcall(function()
+			root.Anchored = saved.anchored == true
+		end)
+	end
+
+	local collides = self._savedCollide
+	self._savedCollide = nil
+	if collides then
+		for _, entry in ipairs(collides) do
+			if entry.part and entry.part.Parent then
+				pcall(function()
+					entry.part.CanCollide = entry.collide
+				end)
+			end
+		end
+	end
+
+	local controls = self._controls
+	self._controls = nil
+	if controls and controls.module then
+		pcall(function()
+			controls.module:Enable()
+		end)
+	end
+end
+
+-- Espera a que el personaje sea teletransportado (salto grande de posicion).
+function Travel:_waitTeleport(origin: Vector3, timeout: number): (boolean, Vector3?)
+	local deadline = os.clock() + (timeout or PORTAL_WAIT)
+	while self._running and not self._destroyed and os.clock() < deadline do
+		local root = self:_getRoot()
+		if not root then
+			return false, nil
+		end
+		local pos = root.Position
+		if (pos - origin).Magnitude > 500 then
+			self:_log("teletransporte detectado")
+			return true, pos
+		end
+		RunService.Heartbeat:Wait()
+	end
+	return false, nil
+end
+
+-- Busca las partes de portal cerca de una isla del Mar 3.
+function Travel:_portalParts(islandId: string): { any }
+	local now = os.clock()
+	if not self._portalsCache or not self._portalsAt or (now - self._portalsAt) > 3 then
+		self._portalsCache = {}
+		self._portalsAt = now
+		local ok, list = pcall(function()
+			return workspace:GetDescendants()
+		end)
+		if ok and type(list) == "table" then
+			for _, item in ipairs(list) do
+				if item:IsA("BasePart") then
+					local name = string.lower(tostring(item.Name or ""))
+					if string.find(name, "portal", 1, true) then
+						table.insert(self._portalsCache, item)
+					end
+				end
+			end
+		end
+	end
+
+	local island = ISLAND_INDEX[3] and ISLAND_INDEX[3][islandId]
+	local found = {}
+	if island then
+		for _, part in ipairs(self._portalsCache) do
+			if part.Parent and (part.Position - island.pos).Magnitude <= 1500 then
+				local lower = string.lower(part.Name)
+				local match = false
+				for _, word in ipairs(PORTAL_KEYWORDS[islandId] or {}) do
+					if string.find(lower, word, 1, true) then
+						match = true
+						break
+					end
+				end
+				table.insert(found, { part = part, match = match })
+			end
+		end
+	end
+	if #found == 0 then
+		local fallback = PORTAL_FALLBACK[islandId]
+		if fallback then
+			return { { pos = fallback, part = nil, match = true } }
+		end
+	end
+	return found
+end
+
+-- Elige un portal de una isla para ir a `toIsland`.
+function Travel:_pickPortal(islandId: string, toIsland: string): any
+	local parts = self:_portalParts(islandId)
+	if #parts == 0 then
+		return nil
+	end
+	local words = PORTAL_KEYWORDS[toIsland] or {}
+	for _, entry in ipairs(parts) do
+		if entry.part then
+			local lower = string.lower(entry.part.Name)
+			for _, word in ipairs(words) do
+				if string.find(lower, word, 1, true) then
+					return entry
+				end
+			end
+		end
+	end
+	for _, entry in ipairs(parts) do
+		if entry.match then
+			return entry
+		end
+	end
+	return parts[1]
+end
+
+-- Se mete en un portal (posicion) y espera el teletransporte.
+function Travel:_enterPortal(entryPos: Vector3): (boolean, Vector3?)
+	if not self:_flyAir(entryPos, PORTAL_ENTRY) then
+		return false, nil
+	end
+	-- Empuja al personaje dentro de la columna durante la espera.
+	local root = self:_getRoot()
+	if root then
+		pcall(function()
+			root.CFrame = CFrame.new(entryPos.X, entryPos.Y + 1, entryPos.Z)
+		end)
+	end
+	return self:_waitTeleport(entryPos, PORTAL_WAIT)
+end
+
+-- Ruta por portales del Mar 3: isla actual -> portal -> Castillo -> portal ->
+-- isla destino. Devuelve true si llego volando al destino.
+function Travel:_travelByPortal(step: any): boolean
+	local dest = ISLAND_INDEX[self._sea] and ISLAND_INDEX[self._sea][self._destination]
+	if not dest then
+		return false
+	end
+	local startId = self:_nearestIslandId(self:_currentPos())
+	local portalIslands = { castle = true, floating_turtle = true, hydra = true, tiki_outpost = true }
+	if not startId or not portalIslands[startId] or not portalIslands[dest.id] then
+		return false
+	end
+
+	-- 1) Portal de la isla actual para salir de aqui.
+	if startId ~= dest.id then
+		local exitEntry = self:_pickPortal(startId, dest.id)
+		if not exitEntry then
+			return false
+		end
+		self:_setStatus("Usando portal de " .. startId .. "...")
+		local ok, newPos = self:_enterPortal(exitEntry.pos)
+		if not ok then
+			return false
+		end
+		if newPos and (newPos - dest.pos).Magnitude <= 2500 then
+			return self:_flyAir(dest.pos, STOP_DISTANCE)
+		end
+
+		-- 2) Estamos en el Castillo (o en otra isla con portal): buscar el
+		-- portal que lleva al destino.
+		local middleId = self:_nearestIslandId(self:_currentPos())
+		if middleId == dest.id then
+			return self:_flyAir(dest.pos, STOP_DISTANCE)
+		end
+		local middleEntry = self:_pickPortal(middleId or "castle", dest.id)
+		if middleEntry then
+			self:_setStatus("Portal hacia " .. dest.name .. "...")
+			local ok2, newPos2 = self:_enterPortal(middleEntry.pos)
+			if ok2 and newPos2 and (newPos2 - dest.pos).Magnitude <= 2500 then
+				return self:_flyAir(dest.pos, STOP_DISTANCE)
+			end
+		end
+	end
+
+	return false
 end
 
 function Travel:_currentPos(): Vector3
@@ -555,6 +830,16 @@ end
 
 -- Ejecuta un viaje a `step.toPos`: barco propio, comprar barco o aire directo.
 function Travel:_doTravel(step: any): boolean
+	if step.usePortal then
+		self:_setStatus("Viajando por portal...")
+		if self:_travelByPortal(step) then
+			return true
+		end
+		self:_log("el portal no funciono: sigo por aire")
+		self:_setStatus("Portal fallo: viajando directo...")
+		return self:_flyAir(step.toPos, STOP_DISTANCE)
+	end
+
 	local boat = self:_findOwnBoat()
 	if boat then
 		self:_setStatus("Viajando en barco...")
@@ -603,6 +888,7 @@ function Travel:_flyAir(toPos: Vector3, stopDistance: number): boolean
 
 	local target = Vector3.new(toPos.X, toPos.Y + 3, toPos.Z)
 	local last = os.clock()
+	local lastPos = root.Position
 
 	while self._running and not self._destroyed do
 		root = self:_getRoot()
@@ -613,8 +899,19 @@ function Travel:_flyAir(toPos: Vector3, stopDistance: number): boolean
 		if currentHumanoid and currentHumanoid.Health <= 0 then
 			return false
 		end
+		if not root.Anchored then
+			pcall(function()
+				root.Anchored = true
+			end)
+		end
 
 		local position = root.Position
+		-- Teletransporte (portal, habilidad, servidor): seguimos desde el
+		-- nuevo punto sin cortar la ruta.
+		if (position - lastPos).Magnitude > 300 then
+			self:_log("teletransporte detectado: sigo la ruta")
+		end
+		lastPos = position
 		local delta = target - position
 		local distance = delta.Magnitude
 		if distance <= stopDistance then
@@ -707,11 +1004,28 @@ function Travel:_flyBoat(boat: any, toPos: Vector3, stopDistance: number): boole
 		else
 			moveBoat(CFrame.new(newPos))
 		end
+		-- Con el personaje anclado, lo pegamos al asiento para que viaje
+		-- con el barco sin poder moverse.
+		local root = self:_getRoot()
+		if root and root.Anchored then
+			local currentSeat = self:_boatSeat(boat)
+			if currentSeat then
+				pcall(function()
+					root.CFrame = currentSeat.CFrame * CFrame.new(0, 3, 0)
+				end)
+			end
+		end
 		RunService.Heartbeat:Wait()
 	end
 
 	if arrived and self._running and not self._destroyed then
 		-- Se baja del barco y deja al personaje en la isla.
+		local root = self:_getRoot()
+		if root then
+			pcall(function()
+				root.Anchored = false
+			end)
+		end
 		local humanoid = self:_getHumanoid()
 		if humanoid then
 			pcall(function()
@@ -719,7 +1033,6 @@ function Travel:_flyBoat(boat: any, toPos: Vector3, stopDistance: number): boole
 			end)
 			task.wait(0.1)
 		end
-		local root = self:_getRoot()
 		if root then
 			pcall(function()
 				root.CFrame = CFrame.new(toPos.X, toPos.Y + 6, toPos.Z)
@@ -882,6 +1195,7 @@ function Travel:_buyBoat(): any
 		self:_log("no se encontro CommF_")
 		return nil
 	end
+	-- Night Hub compra "Brigade" ($600): primero se prueba ese nombre.
 	for _, boatName in ipairs(BOAT_NAMES) do
 		if not self._running or self._destroyed then
 			return nil
@@ -889,7 +1203,7 @@ function Travel:_buyBoat(): any
 		pcall(function()
 			commF:InvokeServer("BuyBoat", boatName)
 		end)
-		local deadline = os.clock() + 1.5
+		local deadline = os.clock() + 2.0
 		while self._running and not self._destroyed and os.clock() < deadline do
 			task.wait(0.1)
 			local boat = self:_findOwnBoat()
@@ -914,12 +1228,18 @@ function Travel:_boardBoat(boat: any): boolean
 		return true
 	end
 
+	-- Para sentarse hace falta no estar anclado; se vuelve a anclar despues.
+	local wasAnchored = root.Anchored
+	pcall(function()
+		root.Anchored = false
+	end)
 	pcall(function()
 		humanoid.Sit = false
 	end)
 	task.wait(0.05)
 
 	local deadline = os.clock() + 1.2
+	local seated = false
 	while self._running and not self._destroyed and os.clock() < deadline do
 		pcall(function()
 			root.CFrame = seat.CFrame
@@ -932,9 +1252,22 @@ function Travel:_boardBoat(boat: any): boolean
 		end)
 		task.wait(0.05)
 		if humanoid.SeatPart == seat then
-			return true
+			seated = true
+			break
 		end
 	end
+	if seated then
+		pcall(function()
+			humanoid.Sit = true
+		end)
+		pcall(function()
+			root.Anchored = wasAnchored
+		end)
+		return true
+	end
+	pcall(function()
+		root.Anchored = wasAnchored
+	end)
 	return humanoid.SeatPart == seat
 end
 
