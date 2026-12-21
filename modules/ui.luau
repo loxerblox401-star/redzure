@@ -9,7 +9,7 @@
 		- Slider de velocidad  -> movement:SetWalkSpeed(100..500)
 		- Botón Hit Near ON/OFF -> hits:Toggle(state)
 		- Slider de rango      -> hits:SetRange(5..100)
-		- Slider de delay      -> hits:SetDelay(0.05..2)
+		- Slider de delay      -> hits:SetDelay(0.4..2)
 		- Botón INICIAR/TERMINAR REGISTRO -> logger:Start()/Stop()
 		- Botón COPIAR LOG     -> copia el registro (o lo guarda en redzure_log.txt)
 		- Botón X               -> UI:Destroy() y callback onClosed
@@ -146,7 +146,7 @@ function UI.Init(deps: any)
 	self:_applySpeedVisual(self._speed)
 	if self._hits then
 		self._hits:SetRange(if self._rangeSlider then self._rangeSlider.value else 25)
-		self._hits:SetDelay(if self._delaySlider then self._delaySlider.value else 0.1)
+		self._hits:SetDelay(if self._delaySlider then self._delaySlider.value else 0.4)
 	end
 	if self._travel then
 		self._travel:SetStatusListener(function(text: string)
@@ -521,9 +521,9 @@ function UI:_build()
 		name = "HitDelay",
 		y = 244,
 		title = "DELAY MINIMO ENTRE GOLPES",
-		min = 0.05,
+		min = 0.4,
 		max = 2,
-		value = 0.1,
+		value = 0.4,
 		format = function(v: number): string
 			return string.format("%.2f s", v)
 		end,

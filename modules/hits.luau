@@ -15,17 +15,17 @@
 		2) Capturando un golpe real tuyo con hookmetamethod si (1) no esta disponible.
 		   Si no hay sesion todavia, simula un clic sobre el mob para provocar un golpe real.
 
-	Un "mob" es cualquier Model de workspace con Humanoid vivo que no sea un
-	personaje de jugador.
+	Los objetivos se buscan dentro del contenedor configurable de enemigos, para
+	no confundir NPCs de servicio/quest con enemigos.
 
 	Ciclo de vida (AGENTS.md):
-		Init(deps)      deps.player es opcional.
+		Init(deps)      deps.player y getMobContainer son opcionales.
 		Toggle(state)   Activa/desactiva (nil = invertir).
 		Destroy()       Detiene el bucle, quita el hook y libera referencias.
 
 	Métodos públicos:
 		SetRange(studs)    Rango de busqueda en studs (5..100).
-		SetDelay(seg)      Delay minimo entre golpes en segundos (0.05..2).
+	SetDelay(seg)      Delay minimo entre golpes en segundos (0.4..2).
 		RefreshSession()   Olvida la sesion guardada para recalcularla.
 ]]
 
@@ -36,9 +36,9 @@ local MIN_RANGE = 5
 local MAX_RANGE = 100
 local DEFAULT_RANGE = 25
 
-local MIN_DELAY = 0.05
+local MIN_DELAY = 0.4
 local MAX_DELAY = 2
-local DEFAULT_DELAY = 0.1
+local DEFAULT_DELAY = 0.4
 
 -- Pasos de combo observados en el cliente del juego.
 local ATTACK_STEPS = {
@@ -97,6 +97,8 @@ function Hits.Init(deps: any)
 	deps = deps or {}
 
 	self._player = deps.player or Players.LocalPlayer
+	self._mobContainer = deps.mobContainer
+	self._getMobContainer = deps.getMobContainer
 	self._netwatch = deps.netwatch
 	self._watch = nil
 	self._logger = nil
@@ -106,6 +108,7 @@ function Hits.Init(deps: any)
 	self._destroyed = false
 	self._thread = nil
 	self._lastLog = 0
+	self._lastHitLog = 0
 
 	self._registerAttack = nil
 	self._registerHit = nil
@@ -175,6 +178,8 @@ function Hits:Destroy()
 	self._thread = nil
 	self:_unhookCapture()
 	self._player = nil
+	self._mobContainer = nil
+	self._getMobContainer = nil
 	self._registerAttack = nil
 	self._registerHit = nil
 end
@@ -417,7 +422,17 @@ end
 
 function Hits:_findNearestMob(character: Model, position: Vector3): (Model?, Humanoid?)
 	local models = {}
-	collectMobs(workspace, 0, models)
+	local container = self._mobContainer
+	if type(self._getMobContainer) == "function" then
+		local ok, result = pcall(self._getMobContainer)
+		container = if ok then result else nil
+	elseif not container or not container.Parent then
+		container = workspace:FindFirstChild("Enemies")
+	end
+	if not container then
+		return nil, nil
+	end
+	collectMobs(container, 0, models)
 
 	local bestModel = nil
 	local bestHumanoid = nil
@@ -595,11 +610,11 @@ function Hits:_tick(): number
 		return 0.2
 	end
 
-	-- El slider DELAY marca el ritmo real de los golpes. El cooldown que se
-	-- envia al servidor baja con el, asi que los golpes rapidos se aceptan.
-	local interval = self._delay
+	-- El ritmo nunca baja del cooldown del combo del cliente. Un delay menor
+	-- solo generaba RegisterAttack repetidos que el servidor descartaba.
+	local interval = math.max(self._delay, attack.cooldown)
 	local hitWait = math.min(HIT_DELAY, interval * 0.5)
-	local cooldownArg = math.max(interval, 0.05)
+	local cooldownArg = interval
 
 	local okAttack, errAttack = pcall(function()
 		self._registerAttack:FireServer(cooldownArg, attack.step)
@@ -617,10 +632,11 @@ function Hits:_tick(): number
 
 	-- Vuelve a comprobar que siga habiendo un mob en rango antes de golpear.
 	local stillMob = mob
-	if mob.Parent == nil then
-		stillMob = self:_findNearestMob(character, root.Position)
+	local stillHumanoid = humanoid
+	if mob.Parent == nil or humanoid.Health <= 0 then
+		stillMob, stillHumanoid = self:_findNearestMob(character, root.Position)
 	end
-	if not stillMob then
+	if not stillMob or not stillHumanoid or stillHumanoid.Health <= 0 then
 		return interval - hitWait
 	end
 	local hitPart = self:_getHitPart(stillMob)
@@ -629,7 +645,10 @@ function Hits:_tick(): number
 		return interval - hitWait
 	end
 
-	self:_log(string.format("golpeando a %s (paso %d, parte %s)", stillMob.Name, attack.step, hitPart.Name))
+	if os.clock() - self._lastHitLog >= 1 then
+		self._lastHitLog = os.clock()
+		self:_log(string.format("golpeando a %s (paso %d, parte %s)", stillMob.Name, attack.step, hitPart.Name))
+	end
 	local okHit, errHit = pcall(function()
 		self._registerHit:FireServer(hitPart, {}, nil, session)
 	end)

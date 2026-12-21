@@ -6,7 +6,7 @@
 	Opciones: auto bring fruit, auto farm castle, auto farm exp.
 
 	Ciclo de vida (AGENTS.md):
-		Init(deps)      deps.player, movement, hits, logger opcionales.
+		Init(deps)      deps.player, movement, hits, logger y getMobContainer opcionales.
 		Toggle(state)   Activa/desactiva (nil = invertir).
 		Destroy()       Detiene el bucle y libera referencias.
 
@@ -43,6 +43,8 @@ function Farm.Init(deps: any)
 	deps = deps or {}
 
 	self._player = deps.player or Players.LocalPlayer
+	self._mobContainer = deps.mobContainer
+	self._getMobContainer = deps.getMobContainer
 	self._movement = deps.movement
 	self._hits = deps.hits
 	self._logger = deps.logger
@@ -50,6 +52,7 @@ function Farm.Init(deps: any)
 	self._destroyed = false
 	self._thread = nil
 	self._statusListener = nil
+	self._lastStatus = nil
 	self._weaponMode = "style"
 	self._bringFruit = false
 	self._castleOnly = false
@@ -117,6 +120,8 @@ function Farm:Destroy()
 		self._hits:Toggle(false)
 	end
 	self._player = nil
+	self._mobContainer = nil
+	self._getMobContainer = nil
 	self._movement = nil
 	self._hits = nil
 	self._logger = nil
@@ -180,6 +185,10 @@ function Farm:SetStatusListener(fn: any)
 end
 
 function Farm:_setStatus(text: string)
+	if text == self._lastStatus then
+		return
+	end
+	self._lastStatus = text
 	if type(self._statusListener) == "function" then
 		pcall(self._statusListener, text)
 	end
@@ -233,7 +242,17 @@ end
 
 function Farm:_findNearestMob(character: Model, position: Vector3): (Model?, Humanoid?)
 	local models = {}
-	collectMobs(workspace, 0, models)
+	local container = self._mobContainer
+	if type(self._getMobContainer) == "function" then
+		local ok, result = pcall(self._getMobContainer)
+		container = if ok then result else nil
+	elseif not container or not container.Parent then
+		container = workspace:FindFirstChild("Enemies")
+	end
+	if not container then
+		return nil, nil
+	end
+	collectMobs(container, 0, models)
 
 	local bestModel = nil
 	local bestHumanoid = nil

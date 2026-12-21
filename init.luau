@@ -181,7 +181,14 @@ function Redzure:_startCore()
 	local netwatch = NetWatch.Init({})
 	self._netwatch = netwatch
 
-	local hits = Hits.Init({ player = Players.LocalPlayer, netwatch = netwatch })
+	local function getMobContainer()
+		return workspace:FindFirstChild("Enemies")
+	end
+	local hits = Hits.Init({
+		player = Players.LocalPlayer,
+		netwatch = netwatch,
+		getMobContainer = getMobContainer,
+	})
 	self._hits = hits
 
 	local logger = Logger.Init({ player = Players.LocalPlayer, netwatch = netwatch })
@@ -191,7 +198,13 @@ function Redzure:_startCore()
 	local travel = Travel.Init({ player = Players.LocalPlayer, logger = logger, movement = movement })
 	self._travel = travel
 
-	local farm = Farm.Init({ player = Players.LocalPlayer, movement = movement, hits = hits, logger = logger })
+	local farm = Farm.Init({
+		player = Players.LocalPlayer,
+		movement = movement,
+		hits = hits,
+		logger = logger,
+		getMobContainer = getMobContainer,
+	})
 	self._farm = farm
 
 	local ui = UIModule.Init({

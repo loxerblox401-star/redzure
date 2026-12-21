@@ -26,6 +26,7 @@ Framework cliente en Luau puro para Roblox (Blox Fruits). Módulos independiente
 - ui.luau: ventana principal + paneles TRAVEL y FARM.
 
 ## 4. Commits recientes
+- revision log Madium: limitar objetivos a `workspace.Enemies`, filtrar NPCs de servicio y respetar cooldown minimo de combo (pendiente de commit; sin re-prueba en vivo).
 - movement: conservar CanCollide original y enlazar Humanoid tardio al respawn (pendiente de commit; falta probar en vivo).
 - 38f4ada: fix travel bloqueo total.
 - 6a235aa: fix barco.
@@ -63,6 +64,8 @@ El usuario otorga permisos TOTALES de manipulación de su PC y archivos para est
 5. Iterar fixes.
 
 ## 10. Estado actual / pendiente
+- Log Madium (52 s): el farm eligio Blacksmith y Mysterious Entity repetidamente; ambos son NPCs que no deben ser objetivos. El farm tambien repite el mismo status a 5 Hz. El log confirma golpes recibidos contra Raider y muestra un `RegisterAttack` cada ~0.1 s, por encima del cooldown configurado del combo.
+- Correccion local pendiente de publicar: farm/hits comparten un `getMobContainer` configurable y `init.luau` lo resuelve a `workspace.Enemies`; cooldown de hits minimo 0.4 s (paso 4 conserva 0.9 s); se deduplican status y logs de golpe.
 - Movimiento: corregida restauracion de CanCollide para cada parte y piezas agregadas durante noclip; enlazado tardio del Humanoid al reaparecer. Falta validar en vivo.
 - Farm materials: HECHO (toggle MATERIALS en panel FARM, commit bcdc7b9).
 - Auto farm exp y castle con lógica real: pendiente (solo flags/filtro).
