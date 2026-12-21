@@ -96,3 +96,9 @@ Colocar un .lua en C:\Users\saulb\AppData\Local\Madium\AutoExecute para auto-car
 - En Madium: pestaña Script #2, `Run` o F5 ejecuta el script en Roblox inyectado.
 - Roblox pid 1120, ventana HWND 329584.
 - La UI de Redzure se mostró correcta: NOCLIP, sliders, HIT NEAR, registro, TRAVEL, FARM.
+
+## 14. Revisión del log reciente y corrección
+- Log del usuario (681 líneas): no aparecen errores de compilación/Lua; el farm sí registra golpes válidos contra `Marine Captain`.
+- Viaje: log anuncia llegada a Green Zone, pero la posición salta ~1,972 studs inmediatamente después de liberar el bloqueo y termina bajo el agua. La llegada no está validada por el servidor; requiere nueva prueba y ajuste del flujo de llegada.
+- Farm: alternaba `Running`/`Freefall`/`Landed` en cada ciclo porque reposicionaba el root 4 studs arriba del enemigo. Ahora lo coloca a un lado, a la altura del enemigo, y solo corrige posición si está a más de 2.5 studs del punto objetivo.
+- Validación en vivo pendiente: usuario volverá a ejecutar viaje y farm y compartirá el log nuevo.

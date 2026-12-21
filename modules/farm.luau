@@ -407,9 +407,18 @@ function Farm:_tick(): number
 
 	local mobRoot = self:_getRoot(mob)
 	if mobRoot then
-		pcall(function()
-			root.CFrame = CFrame.new(mobRoot.Position + Vector3.new(0, 4, 0))
-		end)
+		local offset = Vector3.new(root.Position.X - mobRoot.Position.X, 0, root.Position.Z - mobRoot.Position.Z)
+		if offset.Magnitude < 1 then
+			offset = Vector3.new(0, 0, 1)
+		else
+			offset = offset.Unit
+		end
+		local targetPosition = mobRoot.Position + offset * 4
+		if (root.Position - targetPosition).Magnitude > 2.5 then
+			pcall(function()
+				root.CFrame = CFrame.lookAt(targetPosition, mobRoot.Position)
+			end)
+		end
 	end
 
 	self:_setStatus("farmeando " .. mob.Name)
