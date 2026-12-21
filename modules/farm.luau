@@ -61,6 +61,9 @@ function Farm.Init(deps: any)
 	self._materials = false
 	self._range = FARM_RANGE
 	self._target = nil
+	self._diagnosedTarget = nil
+	self._targetHealthConnection = nil
+	self._nextDiagnosticAt = 0
 	self._anchoredRoot = nil
 	self._wasAnchored = nil
 
@@ -121,6 +124,7 @@ function Farm:Toggle(state: any)
 		self._thread = nil
 		self:_releaseAnchor()
 		self._target = nil
+		self:_setTarget(nil, nil)
 		if self._hits and type(self._hits.SetTargetProvider) == "function" then
 			self._hits:SetTargetProvider(nil)
 		end
@@ -143,6 +147,32 @@ function Farm:_releaseAnchor()
 	end
 end
 
+function Farm:_setTarget(mob: Model?, humanoid: Humanoid?)
+	if mob == self._diagnosedTarget then
+		return
+	end
+	if self._targetHealthConnection then
+		self._targetHealthConnection:Disconnect()
+		self._targetHealthConnection = nil
+	end
+	local previous = self._diagnosedTarget
+	self._diagnosedTarget = mob
+	if previous then
+		self:_log("objetivo terminado/cambiado: " .. previous.Name)
+	end
+	if not mob or not humanoid then
+		self:_log("sin objetivo; buscando enemigo cercano")
+		return
+	end
+	self:_log(string.format("nuevo objetivo: %s (HP %.0f/%.0f)", mob.Name, humanoid.Health, humanoid.MaxHealth))
+	self._targetHealthConnection = humanoid.HealthChanged:Connect(function(health)
+		self:_log(string.format("objetivo %s HP %.0f/%.0f", mob.Name, health, humanoid.MaxHealth))
+		if health <= 0 then
+			self:_log("objetivo derrotado: " .. mob.Name)
+		end
+	end)
+end
+
 function Farm:Destroy()
 	if self._destroyed then
 		return
@@ -152,6 +182,7 @@ function Farm:Destroy()
 	self._thread = nil
 	self:_releaseAnchor()
 	self._target = nil
+	self:_setTarget(nil, nil)
 	if self._hits then
 		if type(self._hits.SetTargetProvider) == "function" then
 			self._hits:SetTargetProvider(nil)
@@ -437,6 +468,7 @@ function Farm:_tick(): number
 	if not humanoid or humanoid.Health <= 0 then
 		mob, humanoid = self:_findNearestMob(character, root.Position)
 		self._target = mob
+		self:_setTarget(mob, humanoid)
 	end
 	if not mob or not humanoid then
 		self:_releaseAnchor()
@@ -473,6 +505,22 @@ function Farm:_tick(): number
 	end
 
 	self:_setStatus("farmeando " .. mob.Name)
+	local now = os.clock()
+	if now >= self._nextDiagnosticAt then
+		self._nextDiagnosticAt = now + 1
+		local distance = if mobRoot then (root.Position - mobRoot.Position).Magnitude else math.huge
+		local equipped = character:FindFirstChildOfClass("Tool")
+		self:_log(string.format(
+			"estado objetivo=%s HP=%.0f/%.0f distancia=%.1f anclado=%s modo=%s arma=%s",
+			mob.Name,
+			humanoid.Health,
+			humanoid.MaxHealth,
+			distance,
+			tostring(root.Anchored),
+			self._weaponMode,
+			if equipped then equipped.Name else "ninguna"
+		))
+	end
 
 	if self._bringFruit then
 		self:_bringFruits(root)

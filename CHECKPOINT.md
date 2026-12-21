@@ -109,3 +109,8 @@ Colocar un .lua en C:\Users\saulb\AppData\Local\Madium\AutoExecute para auto-car
 - `hits` usa el objetivo compartido con farm, y el modo gun orienta la cámara hacia él mientras se farmea.
 - EXP usa la búsqueda de enemigos más cercanos como ruta de farmeo de niveles; Castle mantiene el filtro de zona existente.
 - Pendiente probar en Madium: fijación/anclaje, cambio al siguiente enemigo, equipamiento y puntería gun. La skill indicada en AGENTS.md no está presente en `.opencode/skills/` local.
+
+## 16. Diagnóstico detallado de farm
+- Logger ya no descarta `RE/RegisterHit`, así el siguiente registro muestra los argumentos de golpe enviados.
+- Farm registra cambios de objetivo, vida (incluido derrotado) y una muestra por segundo con objetivo/HP/distancia/anclaje/modo/arma.
+- Estas conexiones se desconectan al cambiar objetivo, apagar farm o destruir el módulo.

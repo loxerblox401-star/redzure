@@ -37,7 +37,6 @@ local SKIP_REMOTE_OUT = {
 	getprofilebackgroundlist = true,
 	delayedrequestfunction = true,
 	["re/inputtelemetry"] = true,
-	["re/registerhit"] = true,
 	onanalyticsupdate = true,
 	["re/onanalyticsactivity"] = true,
 	getiscomingsoon = true,
