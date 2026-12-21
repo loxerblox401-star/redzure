@@ -28,6 +28,14 @@ docs/night-hub/        Recopilación de estudio de Night Hub (contexto y remotos
    ```
 3. Ejecuta `loader.lua` en un entorno que permita `loadstring` y HTTP.
 
+One-liner recomendado (usa `request`; en algunos clientes `game:HttpGet` devuelve un Instance):
+
+```lua
+local u = "https://raw.githubusercontent.com/loxerblox401-star/redzure/main/loader.lua?v=" .. os.time()
+local r = request({Url = u, Method = "GET"})
+loadstring(r.Body)()
+```
+
 Los archivos que se descargan son `init.luau`, `modules/auth.luau`, `modules/movement.luau` y `modules/ui.luau`.
 
 ## Loader de registro

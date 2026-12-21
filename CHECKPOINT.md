@@ -61,14 +61,25 @@ El usuario otorga permisos TOTALES de manipulación de su PC y archivos para est
 4. Para probar: poner loader en AutoExecute o ejecutar en Madium, leer log.
 5. Iterar fixes.
 
-## 10. Pendiente
-- Farm materials.
-- Auto farm exp y castle con lógica real.
-- Refinar farm nearest (bring mob vs teleport).
-- Probar bloqueo total en vivo con Madium.
+## 10. Estado actual / pendiente
+- Farm materials: HECHO (toggle MATERIALS en panel FARM, commit bcdc7b9).
+- Auto farm exp y castle con lógica real: pendiente (solo flags/filtro).
+- Refinar farm nearest (bring mob vs teleport): pendiente.
+- Probar bloqueo total y farm en vivo: parcial. Redzure cargó en Madium y la UI se vio en Blox Fruits; falta probar cada toggle.
+- IMPORTANTE: en Madium/Blox Fruits `game:HttpGet` y `game:HttpGetAsync` devuelven un Instance, no string. Usar `request({Url=..., Method="GET"}).Body`. `loader.lua` ya intenta `request` primero, por eso funciona.
 
-## 11. Loader one-liner
-loadstring(game:HttpGet("https://raw.githubusercontent.com/loxerblox401-star/redzure/main/loader.lua?v=" .. os.time()))()
+## 11. Loader one-liner (funciona en Madium/Blox Fruits)
+```lua
+local u = "https://raw.githubusercontent.com/loxerblox401-star/redzure/main/loader.lua?v=" .. os.time()
+local r = request({Url = u, Method = "GET"})
+loadstring(r.Body)()
+```
 
 ## 12. Auto-execute (Madium)
-Colocar un .lua en C:\Users\saulb\AppData\Local\Madium\AutoExecute para auto-cargar. Activar "roblox.auto_execute" en settings.json si se desea.
+Colocar un .lua en C:\Users\saulb\AppData\Local\Madium\AutoExecute para auto-cargar. Activar "roblox.auto_execute" en settings.json si se desea. Nota: el script de AutoExecute usa `game:HttpGet`; cambiarlo por `request` para que funcione en esta sesión.
+
+## 13. Cómo se probó en vivo
+- Madium corre con integridad Alta; el driver de input normal (Media) no puede escribir en su UI. Se usó PowerShell elevado con SendKeys/clipboard.
+- En Madium: pestaña Script #2, `Run` o F5 ejecuta el script en Roblox inyectado.
+- Roblox pid 1120, ventana HWND 329584.
+- La UI de Redzure se mostró correcta: NOCLIP, sliders, HIT NEAR, registro, TRAVEL, FARM.
