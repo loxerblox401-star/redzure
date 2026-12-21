@@ -25,12 +25,16 @@ local UserInputService = game:GetService("UserInputService")
 
 local PALETTE = {
 	background = Color3.fromRGB(18, 18, 22), -- #121216
-	surface = Color3.fromRGB(27, 27, 34),
-	control = Color3.fromRGB(38, 38, 46),
-	text = Color3.fromRGB(242, 242, 245),
-	muted = Color3.fromRGB(138, 138, 150),
+	surface = Color3.fromRGB(25, 26, 33),
+	elevated = Color3.fromRGB(32, 33, 42),
+	control = Color3.fromRGB(39, 40, 50),
+	controlHover = Color3.fromRGB(49, 51, 62),
+	line = Color3.fromRGB(58, 60, 72),
+	text = Color3.fromRGB(244, 245, 248),
+	muted = Color3.fromRGB(143, 147, 160),
 	crimson = Color3.fromRGB(230, 57, 70), -- #E63946
 	electric = Color3.fromRGB(0, 180, 216), -- #00B4D8
+	green = Color3.fromRGB(94, 214, 162),
 }
 
 local MIN_SPEED = 100
@@ -138,6 +142,7 @@ function UI.Init(deps: any)
 	self:_build()
 	self:_refreshNoclipButton()
 	self:_refreshHitButton()
+	self:_refreshRecordButton()
 	-- Al entrar: velocidad por defecto del juego (16); el slider parte en 100
 	-- y solo aplica cuando el usuario lo mueve.
 	if self._movement then
@@ -281,6 +286,31 @@ function UI:_track(connection: any): any
 	return connection
 end
 
+function UI:_styleButton(button: TextButton)
+	button.AutoButtonColor = false
+	local idleColor = button.BackgroundColor3
+	local stroke = button:FindFirstChildOfClass("UIStroke")
+	if stroke and stroke.Color == PALETTE.electric then
+		stroke.Color = PALETTE.line
+	end
+	self:_track(button.MouseEnter:Connect(function()
+		if not self._destroyed and button.BackgroundColor3 ~= PALETTE.crimson then
+			button.BackgroundColor3 = PALETTE.controlHover
+			if stroke then
+				stroke.Color = PALETTE.electric
+			end
+		end
+	end))
+	self:_track(button.MouseLeave:Connect(function()
+		if not self._destroyed and button.BackgroundColor3 == PALETTE.controlHover then
+			button.BackgroundColor3 = idleColor
+			if stroke then
+				stroke.Color = PALETTE.line
+			end
+		end
+	end))
+end
+
 function UI:_build()
 	local parent = self:_resolveParent()
 	if not parent then
@@ -302,18 +332,23 @@ function UI:_build()
 	-- Ventana principal -----------------------------------------------------
 	local main = create("Frame", {
 		Name = "Window",
-		Size = UDim2.fromOffset(300, 372),
+		Size = UDim2.fromOffset(320, 398),
 		Position = UDim2.fromOffset(60, 60),
 		BackgroundColor3 = PALETTE.background,
 		BorderSizePixel = 0,
 		ClipsDescendants = true,
 		Active = true,
 	})
-	create("UICorner", { CornerRadius = UDim.new(0, 10), Parent = main })
+	create("UICorner", { CornerRadius = UDim.new(0, 14), Parent = main })
 	create("UIStroke", {
-		Color = PALETTE.electric,
-		Thickness = 1.5,
-		Transparency = 0.35,
+		Color = PALETTE.line,
+		Thickness = 1,
+		Transparency = 0.12,
+		Parent = main,
+	})
+	create("UIGradient", {
+		Color = ColorSequence.new(PALETTE.surface, PALETTE.background),
+		Rotation = 90,
 		Parent = main,
 	})
 	main.Parent = screenGui
@@ -322,43 +357,112 @@ function UI:_build()
 	-- Barra de título (zona de arrastre) ------------------------------------
 	local titleBar = create("Frame", {
 		Name = "TitleBar",
-		Size = UDim2.new(1, 0, 0, 38),
+		Size = UDim2.new(1, 0, 0, 50),
 		Position = UDim2.fromOffset(0, 0),
 		BackgroundColor3 = PALETTE.surface,
 		BorderSizePixel = 0,
 		Active = true,
 		Parent = main,
 	})
+	create("Frame", {
+		Name = "BrandMark",
+		Size = UDim2.fromOffset(28, 28),
+		Position = UDim2.fromOffset(14, 10),
+		BackgroundColor3 = PALETTE.crimson,
+		BorderSizePixel = 0,
+		Parent = titleBar,
+	})
+	local brandMark = titleBar:FindFirstChild("BrandMark")
+	create("UICorner", { CornerRadius = UDim.new(0, 8), Parent = brandMark })
+	create("TextLabel", {
+		Name = "BrandLetter",
+		Size = UDim2.fromScale(1, 1),
+		BackgroundTransparency = 1,
+		Text = "R",
+		TextColor3 = PALETTE.text,
+		TextSize = 17,
+		Font = Enum.Font.GothamBlack,
+		Parent = brandMark,
+	})
 	create("TextLabel", {
 		Name = "Title",
-		Size = UDim2.new(1, -96, 1, 0),
-		Position = UDim2.fromOffset(14, 0),
+		Size = UDim2.new(1, -164, 0, 22),
+		Position = UDim2.fromOffset(52, 5),
 		BackgroundTransparency = 1,
 		Text = "REDZURE",
-		TextColor3 = PALETTE.electric,
-		TextSize = 15,
-		Font = Enum.Font.GothamBold,
+		TextColor3 = PALETTE.text,
+		TextSize = 16,
+		Font = Enum.Font.GothamBlack,
 		TextXAlignment = Enum.TextXAlignment.Left,
 		Parent = titleBar,
 	})
-	create("Frame", {
-		Name = "Divider",
-		Size = UDim2.new(1, 0, 0, 1),
-		Position = UDim2.new(0, 0, 1, -1),
-		BackgroundColor3 = PALETTE.electric,
-		BackgroundTransparency = 0.5,
+	create("TextLabel", {
+		Name = "Subtitle",
+		Size = UDim2.new(1, -164, 0, 14),
+		Position = UDim2.fromOffset(53, 27),
+		BackgroundTransparency = 1,
+		Text = "CLIENT  /  FIELD CONSOLE",
+		TextColor3 = PALETTE.muted,
+		TextSize = 9,
+		Font = Enum.Font.Code,
+		TextXAlignment = Enum.TextXAlignment.Left,
+		Parent = titleBar,
+	})
+	local livePill = create("Frame", {
+		Name = "LivePill",
+		Size = UDim2.fromOffset(42, 20),
+		AnchorPoint = Vector2.new(1, 0.5),
+		Position = UDim2.new(1, -72, 0.5, 0),
+		BackgroundColor3 = PALETTE.elevated,
 		BorderSizePixel = 0,
 		Parent = titleBar,
+	})
+	create("UICorner", { CornerRadius = UDim.new(1, 0), Parent = livePill })
+	create("Frame", {
+		Name = "LiveDot",
+		Size = UDim2.fromOffset(6, 6),
+		Position = UDim2.fromOffset(7, 7),
+		BackgroundColor3 = PALETTE.green,
+		BorderSizePixel = 0,
+		Parent = livePill,
+	})
+	create("UICorner", { CornerRadius = UDim.new(1, 0), Parent = livePill.LiveDot })
+	create("TextLabel", {
+		Name = "LiveText",
+		Size = UDim2.fromOffset(25, 20),
+		Position = UDim2.fromOffset(15, 0),
+		BackgroundTransparency = 1,
+		Text = "LIVE",
+		TextColor3 = PALETTE.green,
+		TextSize = 9,
+		Font = Enum.Font.Code,
+		Parent = livePill,
+	})
+	create("Frame", {
+		Name = "Divider",
+		Size = UDim2.new(1, 0, 0, 2),
+		Position = UDim2.new(0, 0, 1, -1),
+		BackgroundColor3 = Color3.new(1, 1, 1),
+		BorderSizePixel = 0,
+		Parent = titleBar,
+	})
+	create("UIGradient", {
+		Color = ColorSequence.new({
+			ColorSequenceKeypoint.new(0, PALETTE.crimson),
+			ColorSequenceKeypoint.new(0.42, PALETTE.electric),
+			ColorSequenceKeypoint.new(1, PALETTE.electric),
+		}),
+		Parent = titleBar.Divider,
 	})
 	self._titleBar = titleBar
 
 	local closeButton = create("TextButton", {
 		Name = "CloseButton",
-		Size = UDim2.fromOffset(30, 30),
+		Size = UDim2.fromOffset(28, 30),
 		AnchorPoint = Vector2.new(1, 0.5),
 		Position = UDim2.new(1, -6, 0.5, 0),
 		BackgroundTransparency = 1,
-		Text = "X",
+		Text = "×",
 		TextColor3 = PALETTE.muted,
 		TextSize = 16,
 		Font = Enum.Font.GothamBold,
@@ -369,7 +473,7 @@ function UI:_build()
 
 	local minimizeButton = create("TextButton", {
 		Name = "MinimizeButton",
-		Size = UDim2.fromOffset(30, 30),
+		Size = UDim2.fromOffset(28, 30),
 		AnchorPoint = Vector2.new(1, 0.5),
 		Position = UDim2.new(1, -40, 0.5, 0),
 		BackgroundTransparency = 1,
@@ -386,8 +490,8 @@ function UI:_build()
 	local toggleButton = create("TextButton", {
 		Name = "NoclipToggle",
 		Size = UDim2.new(1, -28, 0, 32),
-		Position = UDim2.fromOffset(14, 50),
-		BackgroundColor3 = PALETTE.control,
+		Position = UDim2.fromOffset(14, 60),
+		BackgroundColor3 = PALETTE.elevated,
 		BorderSizePixel = 0,
 		Text = "NOCLIP: OFF",
 		TextColor3 = PALETTE.text,
@@ -396,9 +500,9 @@ function UI:_build()
 		AutoButtonColor = false,
 		Parent = main,
 	})
-	create("UICorner", { CornerRadius = UDim.new(0, 6), Parent = toggleButton })
+	create("UICorner", { CornerRadius = UDim.new(0, 9), Parent = toggleButton })
 	local toggleStroke = create("UIStroke", {
-		Color = PALETTE.electric,
+		Color = PALETTE.line,
 		Thickness = 1,
 		Parent = toggleButton,
 	})
@@ -409,7 +513,7 @@ function UI:_build()
 	create("TextLabel", {
 		Name = "SpeedTitle",
 		Size = UDim2.fromOffset(180, 16),
-		Position = UDim2.fromOffset(14, 92),
+		Position = UDim2.fromOffset(14, 104),
 		BackgroundTransparency = 1,
 		Text = string.format("VELOCIDAD (%d-%d)", MIN_SPEED, MAX_SPEED),
 		TextColor3 = PALETTE.muted,
@@ -422,12 +526,12 @@ function UI:_build()
 		Name = "SpeedValue",
 		Size = UDim2.fromOffset(90, 20),
 		AnchorPoint = Vector2.new(1, 0),
-		Position = UDim2.new(1, -14, 0, 90),
+		Position = UDim2.new(1, -14, 0, 102),
 		BackgroundTransparency = 1,
 		Text = tostring(DEFAULT_SPEED),
 		TextColor3 = PALETTE.electric,
 		TextSize = 16,
-		Font = Enum.Font.GothamBold,
+		Font = Enum.Font.Code,
 		TextXAlignment = Enum.TextXAlignment.Right,
 		Parent = main,
 	})
@@ -437,7 +541,7 @@ function UI:_build()
 	local sliderArea = create("Frame", {
 		Name = "SpeedSlider",
 		Size = UDim2.new(1, -28, 0, 22),
-		Position = UDim2.fromOffset(14, 116),
+		Position = UDim2.fromOffset(14, 126),
 		BackgroundTransparency = 1,
 		Active = true,
 		Parent = main,
@@ -480,8 +584,8 @@ function UI:_build()
 	local hitButton = create("TextButton", {
 		Name = "HitNearToggle",
 		Size = UDim2.new(1, -28, 0, 32),
-		Position = UDim2.fromOffset(14, 148),
-		BackgroundColor3 = PALETTE.control,
+		Position = UDim2.fromOffset(14, 160),
+		BackgroundColor3 = PALETTE.elevated,
 		BorderSizePixel = 0,
 		Text = "HIT NEAR: OFF",
 		TextColor3 = PALETTE.text,
@@ -490,9 +594,9 @@ function UI:_build()
 		AutoButtonColor = false,
 		Parent = main,
 	})
-	create("UICorner", { CornerRadius = UDim.new(0, 6), Parent = hitButton })
+	create("UICorner", { CornerRadius = UDim.new(0, 9), Parent = hitButton })
 	local hitStroke = create("UIStroke", {
-		Color = PALETTE.electric,
+		Color = PALETTE.line,
 		Thickness = 1,
 		Parent = hitButton,
 	})
@@ -502,7 +606,7 @@ function UI:_build()
 	-- Sliders de Hit Near Mobs -----------------------------------------------
 	self._rangeSlider = self:_addSlider(main, {
 		name = "HitRange",
-		y = 190,
+		y = 203,
 		title = "RANGO DE GOLPE (STUDS)",
 		min = 5,
 		max = 100,
@@ -519,7 +623,7 @@ function UI:_build()
 
 	self._delaySlider = self:_addSlider(main, {
 		name = "HitDelay",
-		y = 244,
+		y = 258,
 		title = "DELAY MINIMO ENTRE GOLPES",
 		min = 0.4,
 		max = 2,
@@ -537,9 +641,9 @@ function UI:_build()
 	-- Botones del grabador -------------------------------------------------
 	local recordButton = create("TextButton", {
 		Name = "RecordButton",
-		Size = UDim2.fromOffset(150, 28),
-		Position = UDim2.fromOffset(14, 296),
-		BackgroundColor3 = PALETTE.control,
+		Size = UDim2.new(0.5, -21, 0, 30),
+		Position = UDim2.fromOffset(14, 314),
+		BackgroundColor3 = PALETTE.elevated,
 		BorderSizePixel = 0,
 		Text = "INICIAR REGISTRO",
 		TextColor3 = PALETTE.text,
@@ -548,9 +652,9 @@ function UI:_build()
 		AutoButtonColor = false,
 		Parent = main,
 	})
-	create("UICorner", { CornerRadius = UDim.new(0, 6), Parent = recordButton })
+	create("UICorner", { CornerRadius = UDim.new(0, 8), Parent = recordButton })
 	local recordStroke = create("UIStroke", {
-		Color = PALETTE.electric,
+		Color = PALETTE.line,
 		Thickness = 1,
 		Parent = recordButton,
 	})
@@ -559,9 +663,9 @@ function UI:_build()
 
 	local copyButton = create("TextButton", {
 		Name = "CopyLogButton",
-		Size = UDim2.fromOffset(114, 28),
-		Position = UDim2.fromOffset(172, 296),
-		BackgroundColor3 = PALETTE.control,
+		Size = UDim2.new(0.5, -21, 0, 30),
+		Position = UDim2.new(0.5, 7, 0, 314),
+		BackgroundColor3 = PALETTE.elevated,
 		BorderSizePixel = 0,
 		Text = "COPIAR LOG",
 		TextColor3 = PALETTE.text,
@@ -570,9 +674,9 @@ function UI:_build()
 		AutoButtonColor = false,
 		Parent = main,
 	})
-	create("UICorner", { CornerRadius = UDim.new(0, 6), Parent = copyButton })
+	create("UICorner", { CornerRadius = UDim.new(0, 8), Parent = copyButton })
 	create("UIStroke", {
-		Color = PALETTE.electric,
+		Color = PALETTE.line,
 		Thickness = 1,
 		Parent = copyButton,
 	})
@@ -581,20 +685,20 @@ function UI:_build()
 	-- Botones TRAVEL y FARM ------------------------------------------------
 	local travelButton = create("TextButton", {
 		Name = "TravelOpen",
-		Size = UDim2.fromOffset(138, 30),
-		Position = UDim2.fromOffset(14, 332),
-		BackgroundColor3 = PALETTE.control,
+		Size = UDim2.new(0.5, -21, 0, 34),
+		Position = UDim2.fromOffset(14, 354),
+		BackgroundColor3 = PALETTE.elevated,
 		BorderSizePixel = 0,
-		Text = "TRAVEL",
+		Text = "TRAVEL   →",
 		TextColor3 = PALETTE.text,
 		TextSize = 12,
 		Font = Enum.Font.GothamBold,
 		AutoButtonColor = false,
 		Parent = main,
 	})
-	create("UICorner", { CornerRadius = UDim.new(0, 6), Parent = travelButton })
+	create("UICorner", { CornerRadius = UDim.new(0, 9), Parent = travelButton })
 	create("UIStroke", {
-		Color = PALETTE.electric,
+		Color = PALETTE.line,
 		Thickness = 1,
 		Parent = travelButton,
 	})
@@ -602,20 +706,20 @@ function UI:_build()
 
 	local farmButton = create("TextButton", {
 		Name = "FarmOpen",
-		Size = UDim2.fromOffset(138, 30),
-		Position = UDim2.fromOffset(160, 332),
-		BackgroundColor3 = PALETTE.control,
+		Size = UDim2.new(0.5, -21, 0, 34),
+		Position = UDim2.new(0.5, 7, 0, 354),
+		BackgroundColor3 = PALETTE.elevated,
 		BorderSizePixel = 0,
-		Text = "FARM",
+		Text = "FARM   ◇",
 		TextColor3 = PALETTE.text,
 		TextSize = 12,
 		Font = Enum.Font.GothamBold,
 		AutoButtonColor = false,
 		Parent = main,
 	})
-	create("UICorner", { CornerRadius = UDim.new(0, 6), Parent = farmButton })
+	create("UICorner", { CornerRadius = UDim.new(0, 9), Parent = farmButton })
 	create("UIStroke", {
-		Color = PALETTE.electric,
+		Color = PALETTE.line,
 		Thickness = 1,
 		Parent = farmButton,
 	})
@@ -624,6 +728,11 @@ function UI:_build()
 	self:_buildTravel(screenGui)
 	self:_buildFarm(screenGui)
 	self:_buildBall(screenGui)
+	for _, descendant in ipairs(screenGui:GetDescendants()) do
+		if descendant:IsA("TextButton") then
+			self:_styleButton(descendant)
+		end
+	end
 
 	-- Eventos ----------------------------------------------------------------
 	self:_track(travelButton.MouseButton1Click:Connect(function()
@@ -721,7 +830,7 @@ function UI:_addSlider(parent: Instance, opts: any): any
 		Text = "",
 		TextColor3 = PALETTE.electric,
 		TextSize = 15,
-		Font = Enum.Font.GothamBold,
+		Font = Enum.Font.Code,
 		TextXAlignment = Enum.TextXAlignment.Right,
 		Parent = parent,
 	})
@@ -738,7 +847,7 @@ function UI:_addSlider(parent: Instance, opts: any): any
 		Name = "Track",
 		Size = UDim2.new(1, 0, 0, 6),
 		Position = UDim2.new(0, 0, 0.5, -3),
-		BackgroundColor3 = PALETTE.control,
+		BackgroundColor3 = PALETTE.line,
 		BorderSizePixel = 0,
 		Parent = area,
 	})
@@ -828,9 +937,9 @@ function UI:_refreshRecordButton()
 		end
 	else
 		button.Text = "INICIAR REGISTRO"
-		button.BackgroundColor3 = PALETTE.control
+		button.BackgroundColor3 = PALETTE.elevated
 		if stroke then
-			stroke.Color = PALETTE.electric
+			stroke.Color = PALETTE.line
 		end
 	end
 	button.TextColor3 = PALETTE.text
@@ -898,9 +1007,9 @@ function UI:_refreshHitButton()
 		end
 	else
 		button.Text = "HIT NEAR: OFF"
-		button.BackgroundColor3 = PALETTE.control
+		button.BackgroundColor3 = PALETTE.elevated
 		if stroke then
-			stroke.Color = PALETTE.electric
+			stroke.Color = PALETTE.line
 		end
 	end
 	button.TextColor3 = PALETTE.text
@@ -932,9 +1041,9 @@ function UI:_refreshNoclipButton()
 		end
 	else
 		button.Text = "NOCLIP: OFF"
-		button.BackgroundColor3 = PALETTE.control
+		button.BackgroundColor3 = PALETTE.elevated
 		if stroke then
-			stroke.Color = PALETTE.electric
+			stroke.Color = PALETTE.line
 		end
 	end
 	button.TextColor3 = PALETTE.text
@@ -1067,7 +1176,7 @@ function UI:_addSimpleButton(parent: Instance, opts: any): (any, any)
 		Name = opts.name,
 		Size = UDim2.new(1, -28, 0, opts.height or 28),
 		Position = UDim2.fromOffset(14, opts.y),
-		BackgroundColor3 = PALETTE.control,
+		BackgroundColor3 = PALETTE.elevated,
 		BorderSizePixel = 0,
 		Text = opts.text or "",
 		TextColor3 = PALETTE.text,
@@ -1076,8 +1185,8 @@ function UI:_addSimpleButton(parent: Instance, opts: any): (any, any)
 		AutoButtonColor = false,
 		Parent = parent,
 	})
-	create("UICorner", { CornerRadius = UDim.new(0, 6), Parent = button })
-	local stroke = create("UIStroke", { Color = PALETTE.electric, Thickness = 1, Parent = button })
+	create("UICorner", { CornerRadius = UDim.new(0, 9), Parent = button })
+	local stroke = create("UIStroke", { Color = PALETTE.line, Thickness = 1, Parent = button })
 	if opts.onClick then
 		self:_track(button.MouseButton1Click:Connect(opts.onClick))
 	end
@@ -1090,7 +1199,7 @@ function UI:_addSelector(parent: Instance, opts: any): any
 		Name = opts.name .. "Prev",
 		Size = UDim2.fromOffset(28, 28),
 		Position = UDim2.fromOffset(14, opts.y),
-		BackgroundColor3 = PALETTE.control,
+		BackgroundColor3 = PALETTE.elevated,
 		BorderSizePixel = 0,
 		Text = "<",
 		TextColor3 = PALETTE.electric,
@@ -1099,13 +1208,14 @@ function UI:_addSelector(parent: Instance, opts: any): any
 		AutoButtonColor = false,
 		Parent = parent,
 	})
-	create("UICorner", { CornerRadius = UDim.new(0, 6), Parent = leftButton })
+	create("UICorner", { CornerRadius = UDim.new(0, 8), Parent = leftButton })
+	create("UIStroke", { Color = PALETTE.line, Thickness = 1, Parent = leftButton })
 
 	local label = create("TextButton", {
 		Name = opts.name .. "Label",
 		Size = UDim2.new(1, -76, 0, 28),
 		Position = UDim2.fromOffset(46, opts.y),
-		BackgroundColor3 = PALETTE.control,
+		BackgroundColor3 = PALETTE.elevated,
 		BorderSizePixel = 0,
 		Text = "",
 		TextColor3 = PALETTE.text,
@@ -1114,14 +1224,14 @@ function UI:_addSelector(parent: Instance, opts: any): any
 		AutoButtonColor = false,
 		Parent = parent,
 	})
-	create("UICorner", { CornerRadius = UDim.new(0, 6), Parent = label })
-	create("UIStroke", { Color = PALETTE.electric, Thickness = 1, Parent = label })
+	create("UICorner", { CornerRadius = UDim.new(0, 8), Parent = label })
+	create("UIStroke", { Color = PALETTE.line, Thickness = 1, Parent = label })
 
 	local rightButton = create("TextButton", {
 		Name = opts.name .. "Next",
 		Size = UDim2.fromOffset(28, 28),
 		Position = UDim2.new(1, -42, 0, opts.y),
-		BackgroundColor3 = PALETTE.control,
+		BackgroundColor3 = PALETTE.elevated,
 		BorderSizePixel = 0,
 		Text = ">",
 		TextColor3 = PALETTE.electric,
@@ -1130,7 +1240,8 @@ function UI:_addSelector(parent: Instance, opts: any): any
 		AutoButtonColor = false,
 		Parent = parent,
 	})
-	create("UICorner", { CornerRadius = UDim.new(0, 6), Parent = rightButton })
+	create("UICorner", { CornerRadius = UDim.new(0, 8), Parent = rightButton })
+	create("UIStroke", { Color = PALETTE.line, Thickness = 1, Parent = rightButton })
 
 	local selector = {
 		values = opts.values or {},
@@ -1191,7 +1302,7 @@ end
 function UI:_buildFarm(parent: Instance)
 	local frame = create("Frame", {
 		Name = "FarmWindow",
-		Size = UDim2.fromOffset(300, 340),
+		Size = UDim2.fromOffset(320, 360),
 		Position = UDim2.fromOffset(700, 60),
 		BackgroundColor3 = PALETTE.background,
 		BorderSizePixel = 0,
@@ -1199,11 +1310,16 @@ function UI:_buildFarm(parent: Instance)
 		Active = true,
 		Visible = false,
 	})
-	create("UICorner", { CornerRadius = UDim.new(0, 10), Parent = frame })
+	create("UICorner", { CornerRadius = UDim.new(0, 14), Parent = frame })
 	create("UIStroke", {
-		Color = PALETTE.electric,
-		Thickness = 1.5,
-		Transparency = 0.35,
+		Color = PALETTE.line,
+		Thickness = 1,
+		Transparency = 0.12,
+		Parent = frame,
+	})
+	create("UIGradient", {
+		Color = ColorSequence.new(PALETTE.surface, PALETTE.background),
+		Rotation = 90,
 		Parent = frame,
 	})
 	frame.Parent = parent
@@ -1211,7 +1327,7 @@ function UI:_buildFarm(parent: Instance)
 
 	local titleBar = create("Frame", {
 		Name = "TitleBar",
-		Size = UDim2.new(1, 0, 0, 38),
+		Size = UDim2.new(1, 0, 0, 46),
 		Position = UDim2.fromOffset(0, 0),
 		BackgroundColor3 = PALETTE.surface,
 		BorderSizePixel = 0,
@@ -1220,32 +1336,48 @@ function UI:_buildFarm(parent: Instance)
 	})
 	create("TextLabel", {
 		Name = "Title",
-		Size = UDim2.new(1, -60, 1, 0),
-		Position = UDim2.fromOffset(14, 0),
+		Size = UDim2.new(1, -60, 0, 21),
+		Position = UDim2.fromOffset(14, 3),
 		BackgroundTransparency = 1,
 		Text = "REDZURE — FARM",
-		TextColor3 = PALETTE.electric,
+		TextColor3 = PALETTE.text,
 		TextSize = 14,
-		Font = Enum.Font.GothamBold,
+		Font = Enum.Font.GothamBlack,
+		TextXAlignment = Enum.TextXAlignment.Left,
+		Parent = titleBar,
+	})
+	create("TextLabel", {
+		Name = "Subtitle",
+		Size = UDim2.new(1, -60, 0, 12),
+		Position = UDim2.fromOffset(15, 24),
+		BackgroundTransparency = 1,
+		Text = "TARGETING  /  ENCOUNTERS",
+		TextColor3 = PALETTE.muted,
+		TextSize = 9,
+		Font = Enum.Font.Code,
 		TextXAlignment = Enum.TextXAlignment.Left,
 		Parent = titleBar,
 	})
 	create("Frame", {
 		Name = "Divider",
-		Size = UDim2.new(1, 0, 0, 1),
+		Size = UDim2.new(1, 0, 0, 2),
 		Position = UDim2.new(0, 0, 1, -1),
 		BackgroundColor3 = PALETTE.electric,
-		BackgroundTransparency = 0.5,
+		BackgroundTransparency = 0,
 		BorderSizePixel = 0,
 		Parent = titleBar,
 	})
+	create("UIGradient", {
+		Color = ColorSequence.new(PALETTE.crimson, PALETTE.electric),
+		Parent = titleBar.Divider,
+	})
 	local closeButton = create("TextButton", {
 		Name = "CloseButton",
-		Size = UDim2.fromOffset(30, 30),
+		Size = UDim2.fromOffset(28, 30),
 		AnchorPoint = Vector2.new(1, 0.5),
 		Position = UDim2.new(1, -6, 0.5, 0),
 		BackgroundTransparency = 1,
-		Text = "X",
+		Text = "×",
 		TextColor3 = PALETTE.muted,
 		TextSize = 16,
 		Font = Enum.Font.GothamBold,
@@ -1265,8 +1397,8 @@ function UI:_buildFarm(parent: Instance)
 	-- Boton auto farm -------------------------------------------------------
 	self._farmGoButton, self._farmGoStroke = self:_addSimpleButton(frame, {
 		name = "FarmGo",
-		y = 50,
-		height = 34,
+		y = 56,
+		height = 36,
 		text = "AUTO FARM: OFF",
 		textSize = 13,
 		onClick = function()
@@ -1277,7 +1409,7 @@ function UI:_buildFarm(parent: Instance)
 	-- Selector de arma ------------------------------------------------------
 	self._farmWeaponSelector = self:_addSelector(frame, {
 		name = "FarmWeapon",
-		y = 96,
+		y = 101,
 		values = { "style", "sword", "gun" },
 		index = 1,
 		format = function(value: string): string
@@ -1294,7 +1426,7 @@ function UI:_buildFarm(parent: Instance)
 	-- Bring fruit toggle ----------------------------------------------------
 	self._farmBringButton, _ = self:_addSimpleButton(frame, {
 		name = "FarmBring",
-		y = 138,
+		y = 140,
 		height = 28,
 		text = "BRING FRUIT: OFF",
 		textSize = 12,
@@ -1310,7 +1442,7 @@ function UI:_buildFarm(parent: Instance)
 	-- Castle toggle ---------------------------------------------------------
 	self._farmCastleButton, _ = self:_addSimpleButton(frame, {
 		name = "FarmCastle",
-		y = 174,
+		y = 177,
 		height = 28,
 		text = "CASTLE: OFF",
 		textSize = 12,
@@ -1326,7 +1458,7 @@ function UI:_buildFarm(parent: Instance)
 	-- Exp toggle ------------------------------------------------------------
 	self._farmExpButton, _ = self:_addSimpleButton(frame, {
 		name = "FarmExp",
-		y = 210,
+		y = 214,
 		height = 28,
 		text = "EXP: OFF",
 		textSize = 12,
@@ -1342,7 +1474,7 @@ function UI:_buildFarm(parent: Instance)
 	-- Materials toggle -----------------------------------------------------
 	self._farmMaterialsButton, _ = self:_addSimpleButton(frame, {
 		name = "FarmMaterials",
-		y = 246,
+		y = 251,
 		height = 28,
 		text = "MATERIALS: OFF",
 		textSize = 12,
@@ -1359,7 +1491,7 @@ function UI:_buildFarm(parent: Instance)
 	self._farmStatusLabel = create("TextLabel", {
 		Name = "FarmStatus",
 		Size = UDim2.new(1, -28, 0, 36),
-		Position = UDim2.fromOffset(14, 284),
+		Position = UDim2.fromOffset(14, 296),
 		BackgroundTransparency = 1,
 		Text = "",
 		TextColor3 = PALETTE.muted,
@@ -1460,7 +1592,7 @@ end
 function UI:_buildTravel(parent: Instance)
 	local frame = create("Frame", {
 		Name = "TravelWindow",
-		Size = UDim2.fromOffset(300, 330),
+		Size = UDim2.fromOffset(320, 360),
 		Position = UDim2.fromOffset(380, 60),
 		BackgroundColor3 = PALETTE.background,
 		BorderSizePixel = 0,
@@ -1468,11 +1600,16 @@ function UI:_buildTravel(parent: Instance)
 		Active = true,
 		Visible = false,
 	})
-	create("UICorner", { CornerRadius = UDim.new(0, 10), Parent = frame })
+	create("UICorner", { CornerRadius = UDim.new(0, 14), Parent = frame })
 	create("UIStroke", {
-		Color = PALETTE.electric,
-		Thickness = 1.5,
-		Transparency = 0.35,
+		Color = PALETTE.line,
+		Thickness = 1,
+		Transparency = 0.12,
+		Parent = frame,
+	})
+	create("UIGradient", {
+		Color = ColorSequence.new(PALETTE.surface, PALETTE.background),
+		Rotation = 90,
 		Parent = frame,
 	})
 	frame.Parent = parent
@@ -1481,7 +1618,7 @@ function UI:_buildTravel(parent: Instance)
 	-- Barra de titulo (zona de arrastre) ------------------------------------
 	local titleBar = create("Frame", {
 		Name = "TitleBar",
-		Size = UDim2.new(1, 0, 0, 38),
+		Size = UDim2.new(1, 0, 0, 46),
 		Position = UDim2.fromOffset(0, 0),
 		BackgroundColor3 = PALETTE.surface,
 		BorderSizePixel = 0,
@@ -1490,32 +1627,48 @@ function UI:_buildTravel(parent: Instance)
 	})
 	create("TextLabel", {
 		Name = "Title",
-		Size = UDim2.new(1, -60, 1, 0),
-		Position = UDim2.fromOffset(14, 0),
+		Size = UDim2.new(1, -60, 0, 21),
+		Position = UDim2.fromOffset(14, 3),
 		BackgroundTransparency = 1,
 		Text = "REDZURE — TRAVEL",
-		TextColor3 = PALETTE.electric,
+		TextColor3 = PALETTE.text,
 		TextSize = 14,
-		Font = Enum.Font.GothamBold,
+		Font = Enum.Font.GothamBlack,
+		TextXAlignment = Enum.TextXAlignment.Left,
+		Parent = titleBar,
+	})
+	create("TextLabel", {
+		Name = "Subtitle",
+		Size = UDim2.new(1, -60, 0, 12),
+		Position = UDim2.fromOffset(15, 24),
+		BackgroundTransparency = 1,
+		Text = "ROUTE PLANNER  /  SEA TRAVEL",
+		TextColor3 = PALETTE.muted,
+		TextSize = 9,
+		Font = Enum.Font.Code,
 		TextXAlignment = Enum.TextXAlignment.Left,
 		Parent = titleBar,
 	})
 	create("Frame", {
 		Name = "Divider",
-		Size = UDim2.new(1, 0, 0, 1),
+		Size = UDim2.new(1, 0, 0, 2),
 		Position = UDim2.new(0, 0, 1, -1),
 		BackgroundColor3 = PALETTE.electric,
-		BackgroundTransparency = 0.5,
+		BackgroundTransparency = 0,
 		BorderSizePixel = 0,
 		Parent = titleBar,
 	})
+	create("UIGradient", {
+		Color = ColorSequence.new(PALETTE.crimson, PALETTE.electric),
+		Parent = titleBar.Divider,
+	})
 	local closeButton = create("TextButton", {
 		Name = "CloseButton",
-		Size = UDim2.fromOffset(30, 30),
+		Size = UDim2.fromOffset(28, 30),
 		AnchorPoint = Vector2.new(1, 0.5),
 		Position = UDim2.new(1, -6, 0.5, 0),
 		BackgroundTransparency = 1,
-		Text = "X",
+		Text = "×",
 		TextColor3 = PALETTE.muted,
 		TextSize = 16,
 		Font = Enum.Font.GothamBold,
@@ -1535,7 +1688,7 @@ function UI:_buildTravel(parent: Instance)
 	-- Destino ---------------------------------------------------------------
 	self._destSelector = self:_addSelector(frame, {
 		name = "TravelDest",
-		y = 50,
+		y = 54,
 		values = {},
 		index = 1,
 		format = function(value: string): string
@@ -1553,7 +1706,7 @@ function UI:_buildTravel(parent: Instance)
 	local initialWalk = if self._travel then self._travel:GetWalkSpeed() else 300
 	self._travelWalkSlider = self:_addSlider(frame, {
 		name = "TravelWalkSpeed",
-		y = 110,
+		y = 104,
 		title = "VELOCIDAD A PIE (100-500)",
 		min = 100,
 		max = 500,
@@ -1572,7 +1725,7 @@ function UI:_buildTravel(parent: Instance)
 	local initialBoat = if self._travel then self._travel:GetBoatSpeed() else 500
 	self._travelBoatSlider = self:_addSlider(frame, {
 		name = "TravelBoatSpeed",
-		y = 170,
+		y = 164,
 		title = "VELOCIDAD EN BARCO (100-500)",
 		min = 100,
 		max = 500,
@@ -1592,7 +1745,7 @@ function UI:_buildTravel(parent: Instance)
 	self._travelStatusLabel = create("TextLabel", {
 		Name = "TravelStatus",
 		Size = UDim2.new(1, -28, 0, 42),
-		Position = UDim2.fromOffset(14, 232),
+		Position = UDim2.fromOffset(14, 226),
 		BackgroundTransparency = 1,
 		Text = "",
 		TextColor3 = PALETTE.muted,
@@ -1607,7 +1760,7 @@ function UI:_buildTravel(parent: Instance)
 	-- Boton VIAJAR / DETENER ------------------------------------------------
 	self._travelGoButton, self._travelGoStroke = self:_addSimpleButton(frame, {
 		name = "TravelGo",
-		y = 284,
+		y = 294,
 		height = 34,
 		text = "VIAJAR",
 		textSize = 13,
@@ -1639,6 +1792,10 @@ end
 
 function UI:_setTravelVisible(visible: boolean)
 	self._travelVisible = visible
+	if self._travelButton then
+		self._travelButton.BackgroundColor3 = if visible then PALETTE.electric else PALETTE.control
+		self._travelButton.TextColor3 = if visible then PALETTE.background else PALETTE.text
+	end
 	if self._travelWindow then
 		self._travelWindow.Visible = visible and not self._minimized
 	end
@@ -1688,9 +1845,9 @@ function UI:_refreshTravelGoButton()
 	end
 	local running = self._travel:IsRunning()
 	self._travelGoButton.Text = if running then "DETENER VIAJE" else "VIAJAR"
-	self._travelGoButton.BackgroundColor3 = if running then PALETTE.crimson else PALETTE.control
+	self._travelGoButton.BackgroundColor3 = if running then PALETTE.crimson else PALETTE.elevated
 	if self._travelGoStroke then
-		self._travelGoStroke.Color = if running then PALETTE.crimson else PALETTE.electric
+		self._travelGoStroke.Color = if running then PALETTE.crimson else PALETTE.line
 	end
 end
 
@@ -1742,6 +1899,10 @@ end
 
 function UI:_setFarmVisible(visible: boolean)
 	self._farmVisible = visible
+	if self._farmButton then
+		self._farmButton.BackgroundColor3 = if visible then PALETTE.electric else PALETTE.control
+		self._farmButton.TextColor3 = if visible then PALETTE.background else PALETTE.text
+	end
 	if self._farmWindow then
 		self._farmWindow.Visible = visible and not self._minimized
 	end
@@ -1765,9 +1926,9 @@ function UI:_refreshFarmGoButton()
 	end
 	local running = self._farm:IsRunning()
 	self._farmGoButton.Text = if running then "AUTO FARM: ON" else "AUTO FARM: OFF"
-	self._farmGoButton.BackgroundColor3 = if running then PALETTE.crimson else PALETTE.control
+	self._farmGoButton.BackgroundColor3 = if running then PALETTE.crimson else PALETTE.elevated
 	if self._farmGoStroke then
-		self._farmGoStroke.Color = if running then PALETTE.crimson else PALETTE.electric
+		self._farmGoStroke.Color = if running then PALETTE.crimson else PALETTE.line
 	end
 end
 
@@ -1777,19 +1938,19 @@ function UI:_refreshFarmToggles()
 	end
 	if self._farmBringButton then
 		self._farmBringButton.Text = if self._farm:GetBringFruit() then "BRING FRUIT: ON" else "BRING FRUIT: OFF"
-		self._farmBringButton.BackgroundColor3 = if self._farm:GetBringFruit() then PALETTE.crimson else PALETTE.control
+		self._farmBringButton.BackgroundColor3 = if self._farm:GetBringFruit() then PALETTE.crimson else PALETTE.elevated
 	end
 	if self._farmCastleButton then
 		self._farmCastleButton.Text = if self._farm:GetCastle() then "CASTLE: ON" else "CASTLE: OFF"
-		self._farmCastleButton.BackgroundColor3 = if self._farm:GetCastle() then PALETTE.crimson else PALETTE.control
+		self._farmCastleButton.BackgroundColor3 = if self._farm:GetCastle() then PALETTE.crimson else PALETTE.elevated
 	end
 	if self._farmExpButton then
 		self._farmExpButton.Text = if self._farm:GetExp() then "EXP: ON" else "EXP: OFF"
-		self._farmExpButton.BackgroundColor3 = if self._farm:GetExp() then PALETTE.crimson else PALETTE.control
+		self._farmExpButton.BackgroundColor3 = if self._farm:GetExp() then PALETTE.crimson else PALETTE.elevated
 	end
 	if self._farmMaterialsButton then
 		self._farmMaterialsButton.Text = if self._farm:GetMaterials() then "MATERIALS: ON" else "MATERIALS: OFF"
-		self._farmMaterialsButton.BackgroundColor3 = if self._farm:GetMaterials() then PALETTE.crimson else PALETTE.control
+		self._farmMaterialsButton.BackgroundColor3 = if self._farm:GetMaterials() then PALETTE.crimson else PALETTE.elevated
 	end
 end
 

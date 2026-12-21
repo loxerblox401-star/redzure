@@ -26,6 +26,7 @@ Framework cliente en Luau puro para Roblox (Blox Fruits). Módulos independiente
 - ui.luau: ventana principal + paneles TRAVEL y FARM.
 
 ## 4. Commits recientes
+- polish ui: consola Redzure con cards, header de marca, paleta por capas y estados hover/activos (pendiente de commit; falta captura en vivo).
 - revision log Madium: limitar objetivos a `workspace.Enemies`, filtrar NPCs de servicio y respetar cooldown minimo de combo (pendiente de commit; sin re-prueba en vivo).
 - movement: conservar CanCollide original y enlazar Humanoid tardio al respawn (pendiente de commit; falta probar en vivo).
 - 38f4ada: fix travel bloqueo total.
