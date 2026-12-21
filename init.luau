@@ -83,6 +83,7 @@ function Redzure.Init(deps: any)
 	self._hits = nil
 	self._logger = nil
 	self._travel = nil
+	self._farm = nil
 	self._netwatch = nil
 	self._ui = nil
 	self._lastError = nil
@@ -158,6 +159,13 @@ function Redzure:_startCore()
 		return
 	end
 
+	local Farm, farmErr = self._loadRemoteModule("modules/farm.luau")
+	if not Farm then
+		self._lastError = "farm: " .. tostring(farmErr)
+		warn("[Redzure] No se pudo cargar modules/farm.luau: " .. tostring(farmErr))
+		return
+	end
+
 	local UIModule, uiErr = self._loadRemoteModule("modules/ui.luau")
 	if not UIModule then
 		self._lastError = "ui: " .. tostring(uiErr)
@@ -183,11 +191,15 @@ function Redzure:_startCore()
 	local travel = Travel.Init({ player = Players.LocalPlayer, logger = logger, movement = movement })
 	self._travel = travel
 
+	local farm = Farm.Init({ player = Players.LocalPlayer, movement = movement, hits = hits, logger = logger })
+	self._farm = farm
+
 	local ui = UIModule.Init({
 		movement = movement,
 		hits = hits,
 		logger = logger,
 		travel = travel,
+		farm = farm,
 		getGuiParent = self._deps.getGuiParent,
 		onClosed = function()
 			self:Destroy()
@@ -217,6 +229,7 @@ function Redzure:Destroy()
 	local hits = self._hits
 	local logger = self._logger
 	local travel = self._travel
+	local farm = self._farm
 	local netwatch = self._netwatch
 	local auth = self._auth
 	self._ui = nil
@@ -224,6 +237,7 @@ function Redzure:Destroy()
 	self._hits = nil
 	self._logger = nil
 	self._travel = nil
+	self._farm = nil
 	self._netwatch = nil
 	self._auth = nil
 
@@ -232,6 +246,9 @@ function Redzure:Destroy()
 	end
 	if travel then
 		travel:Destroy()
+	end
+	if farm then
+		farm:Destroy()
 	end
 	if logger then
 		logger:Destroy()

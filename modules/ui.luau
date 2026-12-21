@@ -93,6 +93,7 @@ function UI.Init(deps: any)
 	self._hits = deps.hits
 	self._logger = deps.logger
 	self._travel = deps.travel
+	self._farm = deps.farm
 	self._recording = false
 	self._screenGui = nil
 	self._connections = {}
@@ -108,6 +109,17 @@ function UI.Init(deps: any)
 	-- Panel TRAVEL
 	self._travelWindow = nil
 	self._travelVisible = false
+
+	-- Panel FARM
+	self._farmWindow = nil
+	self._farmVisible = false
+	self._farmGoButton = nil
+	self._farmGoStroke = nil
+	self._farmStatusLabel = nil
+	self._farmWeaponSelector = nil
+	self._farmBringButton = nil
+	self._farmCastleButton = nil
+	self._farmExpButton = nil
 	self._destSelector = nil
 	self._travelWalkSlider = nil
 	self._travelBoatSlider = nil
@@ -140,6 +152,12 @@ function UI.Init(deps: any)
 			self:_onTravelStatus(text)
 		end)
 		self:_refreshTravelControls()
+	end
+	if self._farm then
+		self._farm:SetStatusListener(function(text: string)
+			self:_onFarmStatus(text)
+		end)
+		self:_refreshFarmControls()
 	end
 
 	return self
@@ -183,7 +201,9 @@ function UI:Destroy()
 	self._hits = nil
 	self._logger = nil
 	self._travel = nil
+	self._farm = nil
 	self._travelWindow = nil
+	self._farmWindow = nil
 	self._destSelector = nil
 	self._travelWalkSlider = nil
 	self._travelBoatSlider = nil
@@ -557,10 +577,10 @@ function UI:_build()
 	})
 	self._copyButton = copyButton
 
-	-- Boton TRAVEL ----------------------------------------------------------
+	-- Botones TRAVEL y FARM ------------------------------------------------
 	local travelButton = create("TextButton", {
 		Name = "TravelOpen",
-		Size = UDim2.new(1, -28, 0, 30),
+		Size = UDim2.fromOffset(138, 30),
 		Position = UDim2.fromOffset(14, 332),
 		BackgroundColor3 = PALETTE.control,
 		BorderSizePixel = 0,
@@ -579,12 +599,38 @@ function UI:_build()
 	})
 	self._travelButton = travelButton
 
+	local farmButton = create("TextButton", {
+		Name = "FarmOpen",
+		Size = UDim2.fromOffset(138, 30),
+		Position = UDim2.fromOffset(160, 332),
+		BackgroundColor3 = PALETTE.control,
+		BorderSizePixel = 0,
+		Text = "FARM",
+		TextColor3 = PALETTE.text,
+		TextSize = 12,
+		Font = Enum.Font.GothamBold,
+		AutoButtonColor = false,
+		Parent = main,
+	})
+	create("UICorner", { CornerRadius = UDim.new(0, 6), Parent = farmButton })
+	create("UIStroke", {
+		Color = PALETTE.electric,
+		Thickness = 1,
+		Parent = farmButton,
+	})
+	self._farmButton = farmButton
+
 	self:_buildTravel(screenGui)
+	self:_buildFarm(screenGui)
 	self:_buildBall(screenGui)
 
 	-- Eventos ----------------------------------------------------------------
 	self:_track(travelButton.MouseButton1Click:Connect(function()
 		self:_onTravelButtonClicked()
+	end))
+
+	self:_track(farmButton.MouseButton1Click:Connect(function()
+		self:_onFarmButtonClicked()
 	end))
 	self:_track(recordButton.MouseButton1Click:Connect(function()
 		self:_onRecordClicked()
@@ -1137,6 +1183,178 @@ function UI:_addSelector(parent: Instance, opts: any): any
 	return selector
 end
 
+-- ---------------------------------------------------------------------------
+-- Panel FARM
+-- ---------------------------------------------------------------------------
+
+function UI:_buildFarm(parent: Instance)
+	local frame = create("Frame", {
+		Name = "FarmWindow",
+		Size = UDim2.fromOffset(300, 300),
+		Position = UDim2.fromOffset(700, 60),
+		BackgroundColor3 = PALETTE.background,
+		BorderSizePixel = 0,
+		ClipsDescendants = true,
+		Active = true,
+		Visible = false,
+	})
+	create("UICorner", { CornerRadius = UDim.new(0, 10), Parent = frame })
+	create("UIStroke", {
+		Color = PALETTE.electric,
+		Thickness = 1.5,
+		Transparency = 0.35,
+		Parent = frame,
+	})
+	frame.Parent = parent
+	self._farmWindow = frame
+
+	local titleBar = create("Frame", {
+		Name = "TitleBar",
+		Size = UDim2.new(1, 0, 0, 38),
+		Position = UDim2.fromOffset(0, 0),
+		BackgroundColor3 = PALETTE.surface,
+		BorderSizePixel = 0,
+		Active = true,
+		Parent = frame,
+	})
+	create("TextLabel", {
+		Name = "Title",
+		Size = UDim2.new(1, -60, 1, 0),
+		Position = UDim2.fromOffset(14, 0),
+		BackgroundTransparency = 1,
+		Text = "REDZURE — FARM",
+		TextColor3 = PALETTE.electric,
+		TextSize = 14,
+		Font = Enum.Font.GothamBold,
+		TextXAlignment = Enum.TextXAlignment.Left,
+		Parent = titleBar,
+	})
+	create("Frame", {
+		Name = "Divider",
+		Size = UDim2.new(1, 0, 0, 1),
+		Position = UDim2.new(0, 0, 1, -1),
+		BackgroundColor3 = PALETTE.electric,
+		BackgroundTransparency = 0.5,
+		BorderSizePixel = 0,
+		Parent = titleBar,
+	})
+	local closeButton = create("TextButton", {
+		Name = "CloseButton",
+		Size = UDim2.fromOffset(30, 30),
+		AnchorPoint = Vector2.new(1, 0.5),
+		Position = UDim2.new(1, -6, 0.5, 0),
+		BackgroundTransparency = 1,
+		Text = "X",
+		TextColor3 = PALETTE.muted,
+		TextSize = 16,
+		Font = Enum.Font.GothamBold,
+		AutoButtonColor = false,
+		Parent = titleBar,
+	})
+	self:_track(titleBar.InputBegan:Connect(function(input)
+		if not isPointerDown(input) then
+			return
+		end
+		self:_startFrameDrag(frame, input.Position)
+	end))
+	self:_track(closeButton.MouseButton1Click:Connect(function()
+		self:_setFarmVisible(false)
+	end))
+
+	-- Boton auto farm -------------------------------------------------------
+	self._farmGoButton, self._farmGoStroke = self:_addSimpleButton(frame, {
+		name = "FarmGo",
+		y = 50,
+		height = 34,
+		text = "AUTO FARM: OFF",
+		textSize = 13,
+		onClick = function()
+			self:_onFarmGoClicked()
+		end,
+	})
+
+	-- Selector de arma ------------------------------------------------------
+	self._farmWeaponSelector = self:_addSelector(frame, {
+		name = "FarmWeapon",
+		y = 96,
+		values = { "style", "sword", "gun" },
+		index = 1,
+		format = function(value: string): string
+			return "ARMA: " .. string.upper(value)
+		end,
+		onChange = function(value: string)
+			if self._farm then
+				self._farm:SetWeaponMode(value)
+			end
+			self:_refreshFarmPreview()
+		end,
+	})
+
+	-- Bring fruit toggle ----------------------------------------------------
+	self._farmBringButton, _ = self:_addSimpleButton(frame, {
+		name = "FarmBring",
+		y = 138,
+		height = 28,
+		text = "BRING FRUIT: OFF",
+		textSize = 12,
+		onClick = function()
+			if self._farm then
+				local next = not self._farm:GetBringFruit()
+				self._farm:SetBringFruit(next)
+				self:_refreshFarmToggles()
+			end
+		end,
+	})
+
+	-- Castle toggle ---------------------------------------------------------
+	self._farmCastleButton, _ = self:_addSimpleButton(frame, {
+		name = "FarmCastle",
+		y = 174,
+		height = 28,
+		text = "CASTLE: OFF",
+		textSize = 12,
+		onClick = function()
+			if self._farm then
+				local next = not self._farm:GetCastle()
+				self._farm:SetCastle(next)
+				self:_refreshFarmToggles()
+			end
+		end,
+	})
+
+	-- Exp toggle ------------------------------------------------------------
+	self._farmExpButton, _ = self:_addSimpleButton(frame, {
+		name = "FarmExp",
+		y = 210,
+		height = 28,
+		text = "EXP: OFF",
+		textSize = 12,
+		onClick = function()
+			if self._farm then
+				local next = not self._farm:GetExp()
+				self._farm:SetExp(next)
+				self:_refreshFarmToggles()
+			end
+		end,
+	})
+
+	-- Estado ---------------------------------------------------------------
+	self._farmStatusLabel = create("TextLabel", {
+		Name = "FarmStatus",
+		Size = UDim2.new(1, -28, 0, 36),
+		Position = UDim2.fromOffset(14, 248),
+		BackgroundTransparency = 1,
+		Text = "",
+		TextColor3 = PALETTE.muted,
+		TextSize = 11,
+		Font = Enum.Font.Gotham,
+		TextWrapped = true,
+		TextXAlignment = Enum.TextXAlignment.Left,
+		TextYAlignment = Enum.TextYAlignment.Top,
+		Parent = frame,
+	})
+end
+
 -- Bola flotante que aparece al minimizar la ventana.
 function UI:_buildBall(parent: Instance)
 	local ball = create("TextButton", {
@@ -1199,6 +1417,9 @@ function UI:_setMinimized(minimized: boolean)
 		if self._travelWindow then
 			self._travelWindow.Visible = false
 		end
+		if self._farmWindow then
+			self._farmWindow.Visible = false
+		end
 		if self._ball then
 			local pos = self._main.AbsolutePosition
 			self._ball.Position = UDim2.fromOffset(pos.X, pos.Y)
@@ -1212,6 +1433,9 @@ function UI:_setMinimized(minimized: boolean)
 		end
 		if self._travelWindow and self._travelVisible then
 			self._travelWindow.Visible = true
+		end
+		if self._farmWindow and self._farmVisible then
+			self._farmWindow.Visible = true
 		end
 	end
 end
@@ -1490,6 +1714,105 @@ function UI:_onTravelGoClicked()
 		self._travel:Toggle(true)
 	end
 	self:_refreshTravelGoButton()
+end
+
+function UI:_onFarmButtonClicked()
+	if self._destroyed then
+		return
+	end
+	self:_setFarmVisible(not self._farmVisible)
+end
+
+function UI:_setFarmVisible(visible: boolean)
+	self._farmVisible = visible
+	if self._farmWindow then
+		self._farmWindow.Visible = visible and not self._minimized
+	end
+	if visible then
+		self:_refreshFarmControls()
+	end
+end
+
+function UI:_refreshFarmControls()
+	if not self._farm then
+		return
+	end
+	self:_refreshFarmGoButton()
+	self:_refreshFarmToggles()
+	self:_refreshFarmWeapon()
+end
+
+function UI:_refreshFarmGoButton()
+	if not self._farm or not self._farmGoButton then
+		return
+	end
+	local running = self._farm:IsRunning()
+	self._farmGoButton.Text = if running then "AUTO FARM: ON" else "AUTO FARM: OFF"
+	self._farmGoButton.BackgroundColor3 = if running then PALETTE.crimson else PALETTE.control
+	if self._farmGoStroke then
+		self._farmGoStroke.Color = if running then PALETTE.crimson else PALETTE.electric
+	end
+end
+
+function UI:_refreshFarmToggles()
+	if not self._farm then
+		return
+	end
+	if self._farmBringButton then
+		self._farmBringButton.Text = if self._farm:GetBringFruit() then "BRING FRUIT: ON" else "BRING FRUIT: OFF"
+		self._farmBringButton.BackgroundColor3 = if self._farm:GetBringFruit() then PALETTE.crimson else PALETTE.control
+	end
+	if self._farmCastleButton then
+		self._farmCastleButton.Text = if self._farm:GetCastle() then "CASTLE: ON" else "CASTLE: OFF"
+		self._farmCastleButton.BackgroundColor3 = if self._farm:GetCastle() then PALETTE.crimson else PALETTE.control
+	end
+	if self._farmExpButton then
+		self._farmExpButton.Text = if self._farm:GetExp() then "EXP: ON" else "EXP: OFF"
+		self._farmExpButton.BackgroundColor3 = if self._farm:GetExp() then PALETTE.crimson else PALETTE.control
+	end
+end
+
+function UI:_refreshFarmWeapon()
+	if not self._farm or not self._farmWeaponSelector then
+		return
+	end
+	local mode = self._farm:GetWeaponMode()
+	local idx = 1
+	for i, v in ipairs(self._farmWeaponSelector.values) do
+		if v == mode then
+			idx = i
+			break
+		end
+	end
+	self._farmWeaponSelector:setIndex(idx, false)
+end
+
+function UI:_refreshFarmPreview()
+	-- no-op for now
+end
+
+function UI:_onFarmStatus(text: string)
+	if self._destroyed then
+		return
+	end
+	if self._farmStatusLabel then
+		self._farmStatusLabel.Text = text
+		self._farmStatusLabel.TextColor3 = if self._farm and self._farm:IsRunning() then PALETTE.electric else PALETTE.muted
+	end
+	self:_refreshFarmGoButton()
+end
+
+function UI:_onFarmGoClicked()
+	if self._destroyed or not self._farm then
+		return
+	end
+	if self._farm:IsRunning() then
+		self._farm:Toggle(false)
+	else
+		self._farm:Toggle(true)
+	end
+	self:_refreshFarmGoButton()
+	self:_refreshFarmToggles()
 end
 
 return UI
