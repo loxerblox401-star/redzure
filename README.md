@@ -17,6 +17,8 @@ modules/travel.luau    Viaje entre islas (vuelo por el aire y barco)
 modules/fruits.luau    Auto recoger frutas del suelo (TP + firetouchinterest)
 modules/ui.luau        Ventana principal y paneles TRAVEL y FARM
 bridge_night_hub.luau  Subpestaña REDZURE dentro de Night Hub (noclip, hit near, farm, frutas, velocidad)
+redzure.txt            Copia exacta del script de Night Hub (mismo SHA), renombrada a Redzure
+redzure_brand.luau     Cambia la marca de la interfaz: NIGHT HUB -> REDZURE y Discord -> "loxer estuvo aqui"
 AGENTS.md              Reglas de arquitectura
 docs/night-hub/        Estudio de Night Hub (contexto, remotos e ingenieria-inversa.md)
 ```
@@ -53,6 +55,16 @@ loadstring(game:HttpGet("https://raw.githubusercontent.com/loxerblox401-star/red
 ```
 
 Crea la subpestaña `REDZURE` dentro de `FARM` en Night Hub con NOCLIP, HIT NEAR, AUTO FARM, AUTO FRUTAS y VELOCIDAD, conectados a los módulos de Redzure. Oculta la ventana propia de Redzure. No toca el key system.
+
+## Redzure como copia de Night Hub
+
+`redzure.txt` es el script de Night Hub copiado tal cual (mismo SHA-256). Para cambiarle la marca a la interfaz, ejecuta despues de cargarlo:
+
+```lua
+loadstring(game:HttpGet("https://raw.githubusercontent.com/loxerblox401-star/redzure/main/redzure_brand.luau?v=" .. os.time()))()
+```
+
+Cambia `NIGHT HUB`, `NIGHTZ` y `NIGHT` por `REDZURE`, oculta el boton de Discord y pone `loxer estuvo aqui` en su lugar. No toca la VM ni el key system. Control: `getgenv().__RedzureBrand` (`Destroy()`).
 
 ## Loader de registro
 
