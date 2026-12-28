@@ -9,15 +9,16 @@ init.luau              Punto de entrada remoto (descarga y compila los módulos)
 loader.lua             Punto de entrada local (inyecta dependencias del entorno)
 logger_loader.lua      Loader solo de registro (remotos, teclas, posicion) para analizar
 modules/auth.luau      Validación de tokens Work.ink y sesión guardada
-modules/movement.luau  Noclip y velocidad fija (16–250)
+modules/movement.luau  Noclip, velocidad fija (16–500) y salto (50–500)
 modules/hits.luau      Hit Near Mobs con rango y delay configurables
 modules/logger.luau    Grabador de eventos y remotos
 modules/netwatch.luau  Hook compartido de FireServer/InvokeServer
 modules/travel.luau    Viaje entre islas (vuelo por el aire y barco)
-modules/ui.luau        Ventana principal y panel TRAVEL
-bridge_night_hub.luau  Subpestaña REDZURE dentro de Night Hub (noclip, hit near, farm, velocidad)
+modules/fruits.luau    Auto recoger frutas del suelo (TP + firetouchinterest)
+modules/ui.luau        Ventana principal y paneles TRAVEL y FARM
+bridge_night_hub.luau  Subpestaña REDZURE dentro de Night Hub (noclip, hit near, farm, frutas, velocidad)
 AGENTS.md              Reglas de arquitectura
-docs/night-hub/        Recopilación de estudio de Night Hub (contexto y remotos)
+docs/night-hub/        Estudio de Night Hub (contexto, remotos e ingenieria-inversa.md)
 ```
 
 ## Carga remota
@@ -51,7 +52,7 @@ Ejecuta Night Hub normal con tu key. Después ejecuta:
 loadstring(game:HttpGet("https://raw.githubusercontent.com/loxerblox401-star/redzure/main/bridge_night_hub.luau?v=" .. os.time()))()
 ```
 
-Crea la subpestaña `REDZURE` dentro de `FARM` en Night Hub con NOCLIP, HIT NEAR, AUTO FARM y VELOCIDAD, conectados a los módulos de Redzure. Oculta la ventana propia de Redzure. No toca el key system.
+Crea la subpestaña `REDZURE` dentro de `FARM` en Night Hub con NOCLIP, HIT NEAR, AUTO FARM, AUTO FRUTAS y VELOCIDAD, conectados a los módulos de Redzure. Oculta la ventana propia de Redzure. No toca el key system.
 
 ## Loader de registro
 

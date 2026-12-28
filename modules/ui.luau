@@ -98,6 +98,7 @@ function UI.Init(deps: any)
 	self._logger = deps.logger
 	self._travel = deps.travel
 	self._farm = deps.farm
+	self._fruits = deps.fruits
 	self._recording = false
 	self._screenGui = nil
 	self._connections = {}
@@ -125,6 +126,7 @@ function UI.Init(deps: any)
 	self._farmCastleButton = nil
 	self._farmExpButton = nil
 	self._farmMaterialsButton = nil
+	self._farmFruitsButton = nil
 	self._destSelector = nil
 	self._travelWalkSlider = nil
 	self._travelBoatSlider = nil
@@ -164,6 +166,11 @@ function UI.Init(deps: any)
 			self:_onFarmStatus(text)
 		end)
 		self:_refreshFarmControls()
+	end
+	if self._fruits then
+		self._fruits:SetStatusListener(function(text: string)
+			self:_onFarmStatus(text)
+		end)
 	end
 
 	return self
@@ -1302,7 +1309,7 @@ end
 function UI:_buildFarm(parent: Instance)
 	local frame = create("Frame", {
 		Name = "FarmWindow",
-		Size = UDim2.fromOffset(320, 360),
+		Size = UDim2.fromOffset(320, 404),
 		Position = UDim2.fromOffset(700, 60),
 		BackgroundColor3 = PALETTE.background,
 		BorderSizePixel = 0,
@@ -1487,11 +1494,26 @@ function UI:_buildFarm(parent: Instance)
 		end,
 	})
 
+	-- Fruits toggle ---------------------------------------------------------
+	self._farmFruitsButton, _ = self:_addSimpleButton(frame, {
+		name = "FarmFruits",
+		y = 288,
+		height = 28,
+		text = "AUTO FRUTAS: OFF",
+		textSize = 12,
+		onClick = function()
+			if self._fruits then
+				self._fruits:Toggle()
+				self:_refreshFarmToggles()
+			end
+		end,
+	})
+
 	-- Estado ---------------------------------------------------------------
 	self._farmStatusLabel = create("TextLabel", {
 		Name = "FarmStatus",
-		Size = UDim2.new(1, -28, 0, 36),
-		Position = UDim2.fromOffset(14, 296),
+		Size = UDim2.new(1, -28, 0, 56),
+		Position = UDim2.fromOffset(14, 328),
 		BackgroundTransparency = 1,
 		Text = "",
 		TextColor3 = PALETTE.muted,
@@ -1951,6 +1973,11 @@ function UI:_refreshFarmToggles()
 	if self._farmMaterialsButton then
 		self._farmMaterialsButton.Text = if self._farm:GetMaterials() then "MATERIALS: ON" else "MATERIALS: OFF"
 		self._farmMaterialsButton.BackgroundColor3 = if self._farm:GetMaterials() then PALETTE.crimson else PALETTE.elevated
+	end
+	if self._farmFruitsButton and self._fruits then
+		local on = self._fruits:IsRunning()
+		self._farmFruitsButton.Text = if on then "AUTO FRUTAS: ON" else "AUTO FRUTAS: OFF"
+		self._farmFruitsButton.BackgroundColor3 = if on then PALETTE.crimson else PALETTE.elevated
 	end
 end
 

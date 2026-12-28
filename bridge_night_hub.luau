@@ -11,6 +11,7 @@
 			- NOCLIP      -> movement:Toggle
 			- HIT NEAR    -> hits:Toggle
 			- AUTO FARM   -> farm:Toggle
+			- AUTO FRUTAS -> fruits:Toggle
 			- VELOCIDAD   -> movement:SetWalkSpeed (16..500)
 		4. Sincroniza los toggles con los módulos cada 0.2 s.
 
@@ -78,6 +79,12 @@ local ctrl = {
 		Flag = "RZ_AutoFarm",
 		Key = false,
 	}),
+	autofruits = sec:AddToggle({
+		Name = "AUTO FRUTAS",
+		Desc = "Recoge frutas del suelo (Redzure)",
+		Flag = "RZ_AutoFruits",
+		Key = false,
+	}),
 	speed = sec:AddSlider({
 		Name = "VELOCIDAD",
 		Desc = "Velocidad al caminar (Redzure)",
@@ -94,6 +101,7 @@ local previousState = {
 	noclip = false,
 	hitnear = false,
 	autofarm = false,
+	autofruits = false,
 	speed = 16,
 }
 local alive = true
@@ -105,7 +113,7 @@ function bridge.Destroy()
 	end
 	alive = false
 	-- Apaga lo que el puente hubiera activado.
-	for name, module in pairs({ noclip = app._movement, hitnear = app._hits, autofarm = app._farm }) do
+	for name, module in pairs({ noclip = app._movement, hitnear = app._hits, autofarm = app._farm, autofruits = app._fruits }) do
 		if module and type(module.Toggle) == "function" then
 			pcall(module.Toggle, module, false)
 		end
@@ -134,6 +142,7 @@ task.spawn(function()
 		local movement = app._movement
 		local hits = app._hits
 		local farm = app._farm
+		local fruits = app._fruits
 
 		if ctrl.noclip.Value ~= previousState.noclip then
 			previousState.noclip = ctrl.noclip.Value
@@ -151,6 +160,12 @@ task.spawn(function()
 			previousState.autofarm = ctrl.autofarm.Value
 			if farm and type(farm.Toggle) == "function" then
 				pcall(farm.Toggle, farm, previousState.autofarm)
+			end
+		end
+		if ctrl.autofruits.Value ~= previousState.autofruits then
+			previousState.autofruits = ctrl.autofruits.Value
+			if fruits and type(fruits.Toggle) == "function" then
+				pcall(fruits.Toggle, fruits, previousState.autofruits)
 			end
 		end
 		if ctrl.speed.Value ~= previousState.speed then

@@ -10,6 +10,7 @@
 
 	Métodos públicos:
 		SetWalkSpeed(speed)    Fija la velocidad (rango 100..500) y la mantiene fija.
+		SetJumpPower(power)    Fija el salto (rango 50..500; 50 = valor normal del juego).
 		SetLocked(locked)      Bloqueo temporal (viaje): velocidad 0 y no la pisa.
 		Al entrar al juego la velocidad queda en su valor por defecto (16).
 ]]
@@ -20,6 +21,9 @@ local RunService = game:GetService("RunService")
 local MIN_SPEED = 100
 local MAX_SPEED = 500
 local DEFAULT_SPEED = 16
+local MIN_JUMP = 50
+local MAX_JUMP = 500
+local DEFAULT_JUMP = 50
 
 local Movement = {}
 Movement.__index = Movement
@@ -50,6 +54,7 @@ function Movement.Init(deps: any)
 	self._collisionStates = {}
 	self._humanoid = nil
 	self._targetSpeed = DEFAULT_SPEED
+	self._jumpPower = DEFAULT_JUMP
 	self._locked = false
 	self._noclip = false
 	self._destroyed = false
@@ -119,6 +124,7 @@ function Movement:Destroy()
 
 	-- Restaura la velocidad a 16 (el objetivo primero evita que el handler la repita).
 	self._targetSpeed = DEFAULT_SPEED
+	self._jumpPower = DEFAULT_JUMP
 	if self._humanoid then
 		self._humanoid.WalkSpeed = DEFAULT_SPEED
 	end
@@ -167,6 +173,32 @@ function Movement:SetWalkSpeed(speed: number): number
 	end
 
 	return clamped
+end
+
+-- Fija el salto (50..500). 50 es el salto normal del juego.
+function Movement:SetJumpPower(power: number): number
+	if self._destroyed then
+		return self._jumpPower
+	end
+	if type(power) ~= "number" or power ~= power then
+		return self._jumpPower
+	end
+	self._jumpPower = math.clamp(math.floor(power + 0.5), MIN_JUMP, MAX_JUMP)
+
+	if not self._humanoid or not self._humanoid.Parent then
+		self:_bindCharacter(self:_getCharacter())
+	end
+	if self._humanoid then
+		pcall(function()
+			self._humanoid.UseJumpPower = true
+			self._humanoid.JumpPower = self._jumpPower
+		end)
+	end
+	return self._jumpPower
+end
+
+function Movement:GetJumpPower(): number
+	return self._jumpPower
 end
 
 -- Bloqueo temporal (lo usa travel): deja la velocidad en 0 y evita que el
@@ -236,6 +268,12 @@ function Movement:_bindCharacter(character: Model?)
 			end
 		end)
 		humanoid.WalkSpeed = if self._locked then 0 else self._targetSpeed
+		if self._jumpPower ~= DEFAULT_JUMP then
+			pcall(function()
+				humanoid.UseJumpPower = true
+				humanoid.JumpPower = self._jumpPower
+			end)
+		end
 	elseif not self._characterChildConnection then
 		self._characterChildConnection = character.ChildAdded:Connect(function(child)
 			if child:IsA("Humanoid") and not self._destroyed and self:_getCharacter() == character then
