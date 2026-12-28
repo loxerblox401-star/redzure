@@ -15,6 +15,7 @@ modules/logger.luau    Grabador de eventos y remotos
 modules/netwatch.luau  Hook compartido de FireServer/InvokeServer
 modules/travel.luau    Viaje entre islas (vuelo por el aire y barco)
 modules/ui.luau        Ventana principal y panel TRAVEL
+bridge_night_hub.luau  Subpestaña REDZURE dentro de Night Hub (noclip, hit near, farm, velocidad)
 AGENTS.md              Reglas de arquitectura
 docs/night-hub/        Recopilación de estudio de Night Hub (contexto y remotos)
 ```
@@ -40,7 +41,17 @@ assert(type(r.Body) == "string", "No se pudo descargar loader.lua")
 loadstring(r.Body)()
 ```
 
-Los archivos que se descargan son `init.luau`, `modules/auth.luau`, `modules/movement.luau` y `modules/ui.luau`.
+Los archivos que se descargan son `init.luau`, `modules/*.luau`.
+
+## Puente con Night Hub
+
+Ejecuta Night Hub normal con tu key. Después ejecuta:
+
+```lua
+loadstring(game:HttpGet("https://raw.githubusercontent.com/loxerblox401-star/redzure/main/bridge_night_hub.luau?v=" .. os.time()))()
+```
+
+Crea la subpestaña `REDZURE` dentro de `FARM` en Night Hub con NOCLIP, HIT NEAR, AUTO FARM y VELOCIDAD, conectados a los módulos de Redzure. Oculta la ventana propia de Redzure. No toca el key system.
 
 ## Loader de registro
 
