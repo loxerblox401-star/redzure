@@ -125,3 +125,21 @@ Colocar un .lua en C:\Users\saulb\AppData\Local\Madium\AutoExecute para auto-car
 - Estas conexiones se desconectan al cambiar objetivo, apagar farm o destruir el módulo.
 - Log Redzure (24.5 s): con Factory Staff el anclaje y distancia de 25 studs son correctos; un objetivo murió y otorgó 31,507 EXP. El objetivo siguiente se mantuvo en 7400 HP pese a ataques enviados.
 - Comparado con el log Night Hub, Redzure mandaba `{}` como lista secundaria de `RE/RegisterHit`; Night Hub mandó pares `{Model, Part}`. Redzure ahora envía un solo par para el objetivo actual por golpe. Compilar y validar esta corrección en vivo antes de asumir que el segundo objetivo ya funciona.
+
+## 17. Ingeniería inversa de Night Hub y port (2026-12-28)
+- RE en vivo con madium (PID 29208): API `__NightZHub` (~70 claves), `__NightHubBfZ`, `Window.Flags` (300+), 41 `Tasks`, 18 pestañas. Detalle en `docs/night-hub/ingenieria-inversa.md`.
+- Valores reales: `ZFRadius=400`, `ZFFarmY=25`, `ZFAttackDelay=0.1`, `ZPJump=70`, `BringRadius=300`, `BringCount=8`, `FarmMode=Level`, `FarmWeapon=Melee`.
+- Frutas: `Tool` en `workspace`; recoger = TP al `Handle` + `firetouchinterest(hrp, handle, 0/1)`. Verificado con `Sand Fruit` (desapareció de workspace).
+- Nuevo `modules/fruits.luau` (auto recoger fruta más cercana, vuelve a la posición, ignora frutas equipadas por jugadores). Luego recortado: sin `SetMaxDistance`, `GetMaxDistance`, `GetCollected`, `_busy`, `getFruitContainer` ni respaldo bring; búsqueda solo en `workspace`.
+- `modules/movement.luau`: `SetJumpPower(50..500)` (probado 100 y vuelta a 50). `GetJumpPower` eliminado.
+- `bridge_night_hub.luau`: 5 toggles en FARM -> REDZURE (NOCLIP, HIT NEAR, AUTO FARM, AUTO FRUTAS, VELOCIDAD). La subpestaña se reutiliza si ya existe; limpiar filas viejas a mano si se re-ejecuta.
+- Archivos experimentales: `redzure.txt` (copia exacta del script de Night Hub; NO arranca solo, devuelve una función interna) y `redzure_brand.luau` (cambia NIGHT HUB -> REDZURE y Discord -> "loxer estuvo aqui"; solo sirve con Night Hub cargado). El usuario aclaró que quiere receta propia, no parche: dejarlos aparte.
+
+## 18. UI nueva estilo Night Hub (commit 4a36d62)
+- `modules/ui.luau` reescrito: ventana 780x480 arrastrable, topbar con marca `R` + `REDZURE`, sidebar con HOME, FARM, FRUITS, MOVEMENT, COMBAT, TRAVEL, LOGGER; HOME con 6 tarjetas de acceso rápido; páginas con toggles, sliders y botones; paleta Redzure.
+- Métodos: `UI:Init(deps)` con movement/hits/logger/travel/farm/fruits/getGuiParent/onClosed; `Toggle(state)`; `Destroy()`; `_showPage(name)`; `_pages`; `_buttons`.
+- Probado en vivo (PID 29208, carga SHA 4a36d62): `started=true`, ventana visible, las 7 páginas se muestran, noclip on/off, velocidad 120/16, salto 100/50, fruits on, hits on. Todo apagado al terminar.
+- Pendiente: probar clics reales de ratón en la UI nueva; botón minimizar solo oculta; revisar pantallas pequeñas.
+
+## 19. Traspaso
+- `docs/TRASPASO.md` escrito para que otro agente siga sin releer el historial: reglas, cliente de prueba, estructura, API de Night Hub, estado y pendientes.
