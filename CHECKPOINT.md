@@ -75,7 +75,16 @@ El usuario otorga permisos TOTALES de manipulación de su PC y archivos para est
 - Probar bloqueo total y farm en vivo: parcial. Redzure cargó en Madium y la UI se vio en Blox Fruits; falta probar cada toggle.
 - IMPORTANTE: en Madium/Blox Fruits `game:HttpGet` y `game:HttpGetAsync` devuelven un Instance, no string. Usar `request({Url=..., Method="GET"}).Body`. `loader.lua` ya intenta `request` primero, por eso funciona.
 
-Última compilación local: Luau 0.751, 12 archivos `.luau`/`.lua` compilados correctamente.
+## 17. Ingeniería inversa de Night Hub y port (2026-12-28)
+- RE en vivo (madium PID 29208): API `__NightZHub` (~70 claves), `__NightHubBfZ`, `Window.Flags` (300+), 41 `Tasks`, 18 pestañas. Ver `docs/night-hub/ingenieria-inversa.md`.
+- Valores reales de Night Hub: `ZFRadius=400`, `ZFFarmY=25`, `ZFAttackDelay=0.1`, `ZPJump=70`, `BringRadius=300`, `BringCount=8`, `FarmMode=Level`, `FarmWeapon=Melee`.
+- Frutas: son `Tool` en `workspace`; recoger = TP al `Handle` + `firetouchinterest(hrp, handle, 0/1)`. Verificado con `Sand Fruit` (desapareció de workspace).
+- Nuevo `modules/fruits.luau`: auto recoger fruta más cercana, vuelve a la posición original, ignora frutas equipadas por otros jugadores. Toggle en panel FARM (`AUTO FRUTAS`) y en el puente (`RZ_AutoFruits`).
+- `modules/movement.luau`: `SetJumpPower(50..500)` y `GetJumpPower()` aplicados al Humanoid.
+- Probado en vivo: salto 120/50, recarga de Redzure con SHA `15b5e9a`, toggle NOCLIP de la subpestaña sincroniza con el módulo. Subpestaña REDZURE limpia (5 filas nuevas).
+- Pendiente: UI de Redzure con estilo Night Hub (barra lateral, inicio, páginas).
+
+Última compilación local: Luau 0.751, 14 archivos `.luau`/`.lua` compilados correctamente.
 
 ## 11. Loader one-liner (funciona en Madium/Blox Fruits)
 ```lua

@@ -16,6 +16,7 @@ el logger de Redzure (`logger_loader.lua`). Sirve como contexto para mejorar
 | `remotos.md` | Tabla de remotos observados (entrada y salida) y qué hacen |
 | `registro-clave.md` | Líneas clave de los registros con su tiempo |
 | `referencia-codigo.md` | Patrones de código equivalentes y dónde están en Redzure |
+| `ingenieria-inversa.md` | API de `__NightZHub`, flags, valores reales y qué se portó a Redzure |
 
 ## Resumen corto
 
