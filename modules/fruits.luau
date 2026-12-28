@@ -1,31 +1,24 @@
 --[[
 	Redzure — modules/fruits.luau
 
-	Auto recoger frutas, basado en como lo hace Night Hub / Blox Fruits:
-	las frutas del suelo son Tools dentro de workspace (con Handle o PrimaryPart).
-	El modulo se teletransporta a la fruta, dispara firetouchinterest (touch 0 y 1)
-	y vuelve a la posicion donde estaba el personaje.
-
-	Si el ejecutor no tiene firetouchinterest, mueve el Handle al personaje
-	como respaldo (bring).
+	Auto recoger frutas: las frutas del suelo son Tools dentro de workspace
+	(con Handle o PrimaryPart). El modulo se teletransporta a la fruta mas
+	cercana, dispara firetouchinterest (touch 0 y 1) y vuelve a la posicion
+	donde estaba el personaje.
 
 	Ciclo de vida (AGENTS.md):
-		Init(deps)        deps.player, deps.logger (opcional), deps.getFruitContainer (opcional).
-		Toggle(state)     Activa/desactiva (nil = invertir).
-		Destroy()         Detiene el bucle y libera referencias.
+		Init(deps)      deps.player y deps.logger (opcional).
+		Toggle(state)   Activa/desactiva (nil = invertir).
+		Destroy()       Detiene el bucle y libera referencias.
 
 	Metodos publicos:
-		SetMaxDistance(studs)   Radio de busqueda (100..100000, por defecto 100000).
-		GetMaxDistance()
 		SetStatusListener(fn)
 		IsRunning()
-		GetCollected()
 ]]
 
 local Players = game:GetService("Players")
 
-local DEFAULT_MAX_DISTANCE = 100000
-local MIN_DISTANCE = 100
+local MAX_DISTANCE = 100000
 local SCAN_INTERVAL = 0.4
 local TOUCH_SETTLE = 0.12
 
@@ -38,15 +31,12 @@ function Fruits.Init(deps: any)
 
 	self._player = deps.player or Players.LocalPlayer
 	self._logger = deps.logger
-	self._getFruitContainer = deps.getFruitContainer
 	self._enabled = false
 	self._destroyed = false
 	self._thread = nil
-	self._maxDistance = DEFAULT_MAX_DISTANCE
 	self._statusListener = nil
 	self._lastStatus = nil
 	self._collected = 0
-	self._busy = false
 
 	return self
 end
@@ -96,27 +86,10 @@ function Fruits:Destroy()
 	self._thread = nil
 	self._player = nil
 	self._logger = nil
-	self._getFruitContainer = nil
-end
-
-function Fruits:SetMaxDistance(distance: number): number
-	if type(distance) ~= "number" or distance ~= distance then
-		return self._maxDistance
-	end
-	self._maxDistance = math.clamp(math.floor(distance + 0.5), MIN_DISTANCE, 100000)
-	return self._maxDistance
-end
-
-function Fruits:GetMaxDistance(): number
-	return self._maxDistance
 end
 
 function Fruits:IsRunning(): boolean
 	return self._enabled
-end
-
-function Fruits:GetCollected(): number
-	return self._collected
 end
 
 function Fruits:SetStatusListener(fn: any)
@@ -181,7 +154,7 @@ local function isFruitTool(instance: Instance): boolean
 	return string.find(string.lower(instance.Name), "fruit") ~= nil
 end
 
--- Una fruta equipada por otro jugador cuelga de su personaje (con Humanoid):
+-- Una fruta equipada por un jugador cuelga de su personaje (con Humanoid):
 -- no se puede recoger y no debe entrar en la busqueda.
 local function isHeldByPlayer(tool: Instance): boolean
 	local parent = tool.Parent
@@ -199,32 +172,20 @@ local function getHandle(tool: Instance): BasePart?
 	if handle and handle:IsA("BasePart") then
 		return handle
 	end
-	if tool.PrimaryPart then
-		return tool.PrimaryPart
-	end
-	return nil
+	return tool.PrimaryPart
 end
 
 function Fruits:_findNearest(character: Model, position: Vector3): (Instance?, BasePart?)
-	local container = nil
-	if type(self._getFruitContainer) == "function" then
-		local ok, result = pcall(self._getFruitContainer)
-		container = if ok then result else nil
-	end
-	if not container then
-		container = workspace
-	end
-
 	local bestTool = nil
 	local bestHandle = nil
-	local bestDistance = math.huge
+	local bestDistance = MAX_DISTANCE
 
-	for _, child in ipairs(container:GetChildren()) do
+	for _, child in ipairs(workspace:GetChildren()) do
 		if isFruitTool(child) and child.Parent ~= character and not isHeldByPlayer(child) then
 			local handle = getHandle(child)
 			if handle then
 				local distance = (handle.Position - position).Magnitude
-				if distance <= self._maxDistance and distance < bestDistance then
+				if distance <= bestDistance then
 					bestTool = child
 					bestHandle = handle
 					bestDistance = distance
@@ -237,15 +198,8 @@ function Fruits:_findNearest(character: Model, position: Vector3): (Instance?, B
 end
 
 function Fruits:_touch(root: BasePart, handle: BasePart)
-	if type(firetouchinterest) == "function" then
-		pcall(firetouchinterest, root, handle, 0)
-		pcall(firetouchinterest, root, handle, 1)
-	else
-		-- Respaldo sin firetouchinterest: acerca la fruta al personaje.
-		pcall(function()
-			handle.CFrame = root.CFrame * CFrame.new(0, 0, -3)
-		end)
-	end
+	pcall(firetouchinterest, root, handle, 0)
+	pcall(firetouchinterest, root, handle, 1)
 end
 
 function Fruits:_collect(tool: Instance, handle: BasePart): boolean
@@ -290,7 +244,7 @@ function Fruits:_collect(tool: Instance, handle: BasePart): boolean
 end
 
 function Fruits:_scan()
-	if self._busy or self._destroyed or not self._enabled then
+	if self._destroyed or not self._enabled then
 		return
 	end
 	local character = self:_getCharacter()
@@ -310,12 +264,10 @@ function Fruits:_scan()
 		return
 	end
 
-	self._busy = true
 	self:_setStatus("recogiendo " .. tool.Name)
 	local ok, collected = pcall(function()
 		return self:_collect(tool, handle)
 	end)
-	self._busy = false
 
 	if ok and collected then
 		self._collected += 1

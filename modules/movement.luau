@@ -197,10 +197,6 @@ function Movement:SetJumpPower(power: number): number
 	return self._jumpPower
 end
 
-function Movement:GetJumpPower(): number
-	return self._jumpPower
-end
-
 -- Bloqueo temporal (lo usa travel): deja la velocidad en 0 y evita que el
 -- listener de WalkSpeed la vuelva a subir. Al desbloquear restaura el objetivo.
 function Movement:SetLocked(locked: boolean)
